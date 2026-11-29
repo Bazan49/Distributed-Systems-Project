@@ -1,0 +1,166 @@
+\section{Prototipo funcional sobre Ray}
+\label{sec:prototipo}
+
+El prototipo implementa el servicio de mensajería completo y lo ejecuta
+repartido en varios procesos independientes. Esta sección recorre los
+requerimientos y cómo se resuelven, los procesos que componen el sistema y el
+flujo general de envío de un mensaje.
+
+% ---------------------------------------------------------------------
+\subsection{Requerimientos y cómo se resuelven}
+
+\begin{xltabular}{\textwidth}{@{}>{\raggedright\arraybackslash\sffamily\bfseries\small}p{3.3cm}
+                               >{\raggedright\arraybackslash\small}X@{}}
+\toprule
+\textnormal{\textbf{Requerimiento}} & \textbf{Resolución} \\
+\midrule
+\endfirsthead
+\toprule
+\textnormal{\textbf{Requerimiento}} & \textbf{Resolución} \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Identidad y descubrimiento de contactos
+  & Un usuario \emph{es} un par de claves: su id es el hash de la clave pública, así que nadie lo asigna ni lo aprueba. Los contactos se añaden compartiendo un \emph{enlace de contacto firmado}. Un directorio replicado indica quién está conectado en cada momento. \\
+\midrule
+Conversaciones uno a uno
+  & Cada pareja de contactos activos comparte una conversación. \\
+\midrule
+Entrega a destinatarios sin conexión
+  & Si el receptor no está, el mensaje se deposita en sus buzones, guardados
+    en tres nodos de servicio. Basta con que lo acepten dos. \\
+\midrule
+Entrega diferida y \emph{store-and-forward}
+  & Cada cliente guarda una cola de salida duradera y reintenta, con espera exponencial y aleatoria, hasta que un quórum de buzones acepta el mensaje. El receptor lo recoge al conectarse. \\
+\midrule
+Ordenación de mensajes
+  & Números de secuencia por remitente, con detección de huecos, y relojes
+    de Lamport para que ambos participantes vean la conversación en el mismo
+    orden. \\
+\midrule
+Supresión de duplicados
+  & Cada mensaje tiene un identificador único; el receptor descarta lo que ya
+    guardó, y los nodos guardan cada mensaje una sola vez. \\
+\midrule
+Persistencia local del historial
+  & SQLite en cada dispositivo: identidad, contactos, historial, cola de
+    envíos y estado de orden sobreviven a un reinicio. \\
+\midrule
+Autenticación y cifrado
+  & Cifrado y firma de extremo a extremo (libsodium). Los nodos solo ven
+    quién escribe a quién, nunca el contenido, y no pueden alterar ni
+    falsificar un mensaje. \\
+\midrule
+Relés temporales, sin base de datos central permanente
+  & Los buzones guardan un mensaje solo hasta que su receptor lo recoge y lo
+    confirma, o hasta que caduca a los 14 días; lo caducado se borra
+    periódicamente. \\
+\end{xltabular}
+
+Además, el prototipo confirma la entrega de los mensajes que pasaron por los
+buzones con acuses de recibo cifrados, y tolera la caída de uno de los tres
+nodos sin que el usuario lo note.
+
+% ---------------------------------------------------------------------
+\subsection{Ejecución distribuida real}
+
+Ninguna parte del sistema comparte memoria con otra: cada pieza es un proceso
+independiente, alojado por Ray como un \emph{actor}, y se comunica con las
+demás solo mediante mensajes.
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\sffamily\bfseries}p{3.4cm}>{\centering\arraybackslash}p{1.9cm}L@{}}
+\toprule
+\textnormal{\textbf{Proceso}} & \textbf{Cuántos} & \textbf{Papel} \\
+\midrule
+Nodo de servicio & 3 & Guarda los buzones y el directorio de presencia, cada
+  uno en su propia base de datos. Si su proceso muere, Ray lo reinicia y
+  recupera sus datos. \\
+Dispositivo & uno por usuario & El teléfono del usuario: identidad, contactos,
+  historial, cola de envíos y un bucle periódico propio. \\
+Buzón de entrada & uno por usuario conectado & El punto donde otros dispositivos
+  le entregan mensajes directos. Existe solo mientras el usuario está
+  conectado. \\
+Interfaz & una por usuario & La consola desde la que el usuario opera su
+  dispositivo. \\
+Lanzador & 1 & Arranca los nodos a partir de un archivo de configuración y los
+  detiene. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+
+% ---------------------------------------------------------------------
+\subsection{Flujo general de envío de un mensaje}
+
+Cuando el cliente~1 escribe al cliente~2, cifra y firma el mensaje, lo
+guarda en su cola de envíos y decide el camino según el cliente~2 esté
+conectado o no.
+
+\begin{center}
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    lane/.style={draw=acento,fill=acentosuave,rounded corners=2pt,
+      minimum width=2.7cm,minimum height=7mm,align=center},
+    life/.style={draw=gris!50,dashed},
+    msg/.style={-{Stealth[length=2mm]},thick,color=acento},
+    back/.style={-{Stealth[length=2mm]},thick,color=exito},
+    num/.style={circle,fill=acento,text=white,inner sep=1pt,
+      font=\sffamily\scriptsize\bfseries,minimum size=4mm},
+    note/.style={font=\scriptsize\color{gris},align=center},
+    phase/.style={font=\sffamily\small\bfseries\color{gris},anchor=west}]
+  % lanes
+  \node[lane] (A) at (0,0)    {Cliente 1\\(emisor)};
+  \node[lane] (N) at (4.2,0)  {Nodos de servicio\\(3)};
+  \node[lane] (I) at (8.4,0)  {Buzón de entrada\\del cliente 2};
+  \node[lane] (B) at (12.6,0) {Cliente 2\\(receptor)};
+  \foreach \x in {0,4.2,8.4,12.6} \draw[life] (\x,-0.45) -- (\x,-10.9);
+
+  % phase 1: receiver online
+  \node[phase] at (-1.45,-0.9) {Cliente 2 conectado};
+  \draw[msg] (0,-1.8) -- node[above,note]{¿está conectado el cliente 2?} (4.2,-1.8);
+  \draw[back] (4.2,-2.4) -- node[above,note]{sí: presencia firmada (2 de 3)} (0,-2.4);
+  \draw[msg] (0,-3.1) -- node[above,note,pos=0.27]{mensaje cifrado} (8.4,-3.1);
+  \draw[msg] (8.4,-3.7) -- node[above,note]{lo recoge} (12.6,-3.7);
+  \draw[back] (12.6,-4.3) -- node[above,note]{guardado} (8.4,-4.3);
+  \draw[back] (8.4,-4.9) -- node[above,note,pos=0.73]{entregado \okok} (0,-4.9);
+  \node[num] at (-0.45,-1.8) {1};
+  \node[num] at (-0.45,-3.1) {2};
+  \node[num] at (-0.45,-4.9) {3};
+
+  % phase 2: receiver offline
+  \draw[gris!40] (-1.5,-5.5) -- (13.9,-5.5);
+  \node[phase] at (-1.45,-5.9) {Cliente 2 desconectado};
+  \draw[msg] (0,-6.6) -- node[above,note]{depósito en sus buzones} (4.2,-6.6);
+  \draw[back] (4.2,-7.2) -- node[above,note]{aceptado por 2 de 3: \ok} (0,-7.2);
+  \node[note,fill=white,inner sep=1pt] at (12.6,-7.85) {se conecta};
+  \draw[msg] (12.6,-8.5) -- node[above,note,pos=0.5]{recoge sus mensajes} (4.2,-8.5);
+  \draw[back] (4.2,-9.1) -- node[above,note,pos=0.5]{mensajes pendientes} (12.6,-9.1);
+  \draw[msg] (12.6,-9.7) -- node[above,note,pos=0.5]{confirma: ya se pueden borrar} (4.2,-9.7);
+  \draw[back] (12.6,-10.4) -- node[above,note,pos=0.5,fill=white,inner sep=1pt]{acuse de recibo cifrado: entregado \okok} (0,-10.4);
+  \node[num] at (-0.45,-6.6) {4};
+  \node[num] at (-0.45,-8.5) {5};
+  \node[num] at (-0.45,-10.4) {6};
+\end{tikzpicture}
+\end{center}
+
+\begin{enumerate}[label={\sffamily\bfseries\color{acento}\arabic*}, leftmargin=1.6em]
+  \item El cliente~1 pregunta a los nodos si el cliente~2 está conectado, y
+    obtiene su registro de presencia, firmado por el cliente~2.
+  \item Como lo está, le entrega el mensaje en su buzón de entrada, con un
+    plazo de 1,5\,s.
+  \item El cliente~2 lo guarda y responde; el mensaje queda \emph{entregado}.
+  \item Si el cliente~2 no está, o no responde a tiempo, el mensaje se deposita en sus
+    buzones. Con que lo acepten dos de los tres nodos, queda \emph{en los
+    buzones}.
+  \item Cuando el cliente~2 se conecta, recoge sus mensajes y confirma a los nodos que
+    ya puede borrarlos.
+  \item El cliente~2 responde al cliente~1 con un acuse de recibo cifrado, que viaja como
+    cualquier otro mensaje; al recibirlo, el mensaje pasa a \emph{entregado}.
+\end{enumerate}
+
+Si en el paso~4 fallan dos nodos, el mensaje sigue en la cola del cliente~1 y se
+reintenta solo; nada se pierde mientras la red se recupere a tiempo.
+

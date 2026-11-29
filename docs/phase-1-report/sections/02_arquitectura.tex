@@ -1,0 +1,182 @@
+\section{Arquitectura}
+\label{sec:arquitectura}
+
+La arquitectura responde a una exigencia del proyecto: el sistema se construye
+primero sobre Ray y después, en la Fase~2, sin él. Para que ese cambio no
+obligue a reescribirlo todo, la lógica del sistema no conoce Ray: lo usa solo
+a través de interfaces.
+
+% ---------------------------------------------------------------------
+\subsection{Arquitectura hexagonal}
+
+El código sigue una \textbf{arquitectura hexagonal} (de puertos y
+adaptadores), organizada en tres capas:
+
+\begin{description}[style=nextline,leftmargin=1.2em,font=\sffamily\bfseries\color{acento}]
+  \item[Dominio] Las reglas del sistema, sin ninguna dependencia externa: el
+    formato de los mensajes, el orden por remitente y los relojes de Lamport,
+    los contactos y sus enlaces firmados, la presencia, los quórums.
+  \item[Aplicación] Los casos de uso: crear una identidad, enviar, recibir, gestionar contactos, entregar
+    con reintentos, confirmar entregas; y, en los nodos, guardar buzones y
+    registros de presencia. Para todo lo que está fuera (almacenamiento,
+    criptografía, red, reloj) declaran un \emph{puerto}: una interfaz con lo
+    que necesitan, sin decir cómo se hace.
+  \item[Adaptadores] Las implementaciones concretas de esos puertos: SQLite,
+    libsodium, el reloj del sistema, Ray. Cada puerto tiene además una
+    versión en memoria, que se usa en las pruebas.
+\end{description}
+
+\begin{center}
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    hex/.style={regular polygon,regular polygon sides=6,draw=acento,
+      fill=acentosuave,minimum size=6.4cm,line width=0.8pt},
+    core/.style={circle,draw=acento,fill=white,minimum size=2.5cm,
+      align=center,line width=0.6pt},
+    port/.style={rectangle,rounded corners=1.5pt,fill=acento,text=white,
+      font=\sffamily\scriptsize\bfseries,inner sep=2.5pt},
+    adp/.style={rectangle,rounded corners=2pt,draw=gris!70,fill=white,
+      font=\sffamily\scriptsize,align=center,minimum width=2.5cm,
+      minimum height=8.5mm},
+    rayadp/.style={adp,draw=ray,fill=ray!8},
+    link/.style={gris!70,thick}]
+  \node[hex] (h) at (0,0) {};
+  \node[core] at (0,0) {\textbf{Dominio}\\[1pt]\scriptsize reglas puras};
+  \node[font=\sffamily\small\bfseries,color=acento] at (0,1.95) {Aplicación};
+  \node[font=\sffamily\scriptsize,color=gris] at (0,-1.95) {casos de uso};
+
+  % puertos (borde del hexágono)
+  \node[port] (pcli)   at (-2.85, 0.9)  {API del cliente};
+  \node[port] (pstore) at ( 2.85, 1.65) {Almacén local};
+  \node[port] (pcrypt) at ( 3.05, 0.55) {Criptografía};
+  \node[port] (pclock) at ( 3.05,-0.55) {Reloj};
+  \node[port] (pnode)  at ( 2.85,-1.65) {Pasarela a nodos};
+  \node[port] (ppeer)  at (-2.85,-0.9)  {Transporte directo};
+
+  % adaptadores
+  \node[adp]    (acli)   at (-6.1, 0.9)  {Interfaz de consola};
+  \node[rayadp] (apeer)  at (-6.1,-0.9)  {Ray: buzón de\\entrada (actor)};
+  \node[adp]    (astore) at ( 6.2, 1.65) {SQLite};
+  \node[adp]    (acrypt) at ( 6.2, 0.55) {libsodium};
+  \node[adp]    (aclock) at ( 6.2,-0.55) {Reloj del sistema};
+  \node[rayadp] (anode)  at ( 6.2,-1.65) {Ray: actores\\de los nodos};
+  \foreach \a/\p in {acli/pcli,apeer/ppeer,astore/pstore,acrypt/pcrypt,aclock/pclock,anode/pnode}
+    \draw[link] (\a) -- (\p);
+\end{tikzpicture}
+\end{center}
+
+La regla que lo sostiene es que \textbf{las dependencias solo apuntan hacia
+dentro}: los adaptadores conocen a la aplicación, la aplicación al dominio, y
+nunca al revés. El dominio no puede importar Ray, SQLite, libsodium ni el
+sistema de archivos. La regla no depende de la disciplina de quien programa:
+una comprobación automática la verifica en cada cambio y lo rechaza si la
+rompe.
+
+Una última pieza, la \emph{composición}, es la única que conoce todas las
+capas: elige los adaptadores y los conecta al arrancar cada proceso.
+
+% ---------------------------------------------------------------------
+\subsection{Puertos y adaptadores}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash\sffamily\bfseries}p{3.1cm}L>{\raggedright\arraybackslash}p{3.2cm}@{}}
+\toprule
+\textnormal{\textbf{Puerto}} & \textbf{Para qué} & \textbf{Adaptador en la Fase 1} \\
+\midrule
+Almacén local     & Identidad, contactos, historial, cola de envíos y estado
+                    de orden de un dispositivo. & SQLite \\
+Criptografía      & Claves, cifrado, firma y protección de la clave privada
+                    con la contraseña. & libsodium (PyNaCl) \\
+Reloj             & Hora de pared para fechas y caducidades; reloj monótono
+                    para plazos. & Reloj del sistema \\
+Pasarela a nodos  & Hablar con los nodos de servicio: buzones y directorio,
+                    con quórum y plazos. & \ray\ actores de los nodos \\
+Transporte directo & Entregar un mensaje a otro dispositivo conectado y
+                    recibir los suyos. & \ray\ actor del buzón de entrada \\
+Buzón y directorio & El almacenamiento de cada nodo de servicio. & SQLite \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+De los seis puertos, \textbf{solo dos se implementan con Ray}: los que
+comunican procesos. Todo lo demás (almacenamiento, criptografía, reloj) es
+independiente del entorno de ejecución.
+
+% ---------------------------------------------------------------------
+\subsection{Ejecución sobre Ray}
+
+El siguiente diagrama muestra dónde se ejecuta cada componente y qué parte de
+Ray usa cada comunicación. En azul, los componentes propios; en naranja, los
+del runtime de Ray.
+
+\begin{center}
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    proc/.style={rectangle,rounded corners=2pt,draw=acento,fill=acentosuave,
+      align=center,minimum width=2.9cm,minimum height=1.2cm,line width=0.6pt},
+    node/.style={proc,minimum width=2.4cm,minimum height=0.9cm},
+    rayc/.style={rectangle,rounded corners=2pt,draw=ray,fill=ray!8,
+      align=center,line width=0.6pt},
+    arr/.style={-{Stealth[length=2mm]},thick,color=gris},
+    lbl/.style={font=\scriptsize\color{ray},align=center,fill=white,inner sep=1.5pt}]
+  % Ray: registro de nombres y planificación
+  \node[rayc,minimum width=15.4cm,minimum height=9mm] (gcs) at (0.2,3.6)
+    {\textbf{Ray}: registro de actores por nombre y \emph{namespace}\ \ ·\ \ planificación de procesos};
+
+  % fila de los clientes
+  \node[proc,minimum width=2.5cm] (cli)  at (-6.3,1.2) {\textbf{Interfaz}\\\scriptsize proceso del usuario};
+  \node[proc,minimum width=2.5cm] (dev)  at (-2.2,1.2) {\textbf{Cliente 1}\\\scriptsize actor con hilos};
+  \node[proc,minimum width=3.2cm] (inb)  at ( 2.2,1.2) {\textbf{Buzón de entrada}\\\scriptsize del cliente 2\\\scriptsize actor asíncrono};
+  \node[proc,minimum width=2.5cm] (dev2) at ( 6.4,1.2) {\textbf{Cliente 2}\\\scriptsize actor con hilos};
+
+  % fila de los nodos
+  \node[node] (n1) at (-4.6,-1.9) {\textbf{Nodo 1}};
+  \node[node] (n2) at (-2.0,-1.9) {\textbf{Nodo 2}};
+  \node[node] (n3) at ( 0.6,-1.9) {\textbf{Nodo 3}};
+  \node[draw=acento,dashed,rounded corners=3pt,inner sep=7pt,fit=(n1)(n2)(n3),
+    label={[font=\sffamily\scriptsize\color{acento}]below:Nodos de servicio · actores que Ray reinicia}] (nodes) {};
+  \node[proc,minimum width=2.4cm] (lan) at (4.6,-1.9) {\textbf{Lanzador}};
+
+  % comunicaciones
+  \draw[arr] (cli) -- node[lbl,below=0.66cm]{llamada\\remota} (dev);
+  \draw[arr] (dev) -- node[lbl,below=0.66cm]{llamada\\con plazo} (inb);
+  \draw[arr] (dev2) -- node[lbl,below=0.66cm]{recoge\\(espera larga)} (inb);
+  \draw[arr] (dev) -- node[lbl,right,pos=0.62]{quórum 2 de 3} (dev |- nodes.north);
+  \draw[arr] (lan) -- node[lbl,above]{crea} (nodes.east |- lan);
+  \draw[arr,dashed] (dev.north) -- node[lbl,right]{busca por nombre} (dev |- gcs.south);
+  \draw[arr,dashed] (inb.north) -- node[lbl,right]{registrado con el\\nombre del usuario} (inb |- gcs.south);
+\end{tikzpicture}
+\end{center}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash\sffamily\bfseries}p{3.4cm}L@{}}
+\toprule
+\textnormal{\textbf{Componente de Ray}} & \textbf{Para qué se usa} \\
+\midrule
+Actores con nombre & Encontrar los nodos y los buzones de entrada solo
+  conociendo su nombre. Que exista el buzón de un usuario significa que está
+  conectado. \\
+Actores con estado & Cada nodo y cada dispositivo es un proceso propio que
+  conserva su estado entre llamadas. \\
+Reinicio de actores & Un nodo cuyo proceso muere vuelve a arrancar solo y
+  recupera sus datos del disco. Los dispositivos no se reinician. \\
+Llamadas remotas con plazo & Toda comunicación entre procesos: el quórum
+  espera respuestas una a una con un plazo total; la entrega directa, como
+  mucho 1,5\,s. \\
+Actores con hilos y asíncronos & El dispositivo atiende varias llamadas a la
+  vez; el buzón de entrada retiene a muchos remitentes mientras esperan
+  respuesta. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% ---------------------------------------------------------------------
+\subsection{Qué cambia en la Fase 2}
+
+Al retirar Ray se sustituyen \textbf{los dos adaptadores de red}, la pasarela
+a los nodos y el transporte directo, y la composición que arranca los
+procesos. El dominio, los casos de uso, el almacenamiento, la criptografía y
+el contrato de la sección~\ref{sec:contrato} se conservan sin cambios; la
+suite de aceptación del contrato lo comprobará.

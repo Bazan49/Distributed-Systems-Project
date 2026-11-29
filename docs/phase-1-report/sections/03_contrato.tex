@@ -1,0 +1,304 @@
+\section{Contrato de comportamiento}
+\label{sec:contrato}
+
+El contrato de comportamiento define el sistema tal como lo percibe quien lo
+usa: las operaciones disponibles, los resultados que producen, los estados por
+los que pasa un mensaje enviado y las garantías que el sistema ofrece. Está
+expresado en términos de la mensajería, por lo que constituye la referencia
+estable del proyecto: la implementación de la Fase~2 deberá cumplirlo sin
+modificaciones.
+
+\begin{idea}
+Una interfaz que depende únicamente de este contrato funciona igual sobre
+cualquier implementación del sistema, la actual y la de la Fase~2.
+\end{idea}
+
+% ---------------------------------------------------------------------
+\subsection{Conceptos}
+
+\begin{description}[style=nextline,leftmargin=1.2em,font=\sffamily\bfseries\color{acento}]
+  \item[Dispositivo] Donde vive una cuenta. Guarda la identidad, los contactos,
+    el historial y los mensajes pendientes de enviar. Cada dispositivo tiene
+    exactamente una identidad.
+  \item[Identidad] Un par de claves generado en el propio dispositivo. Su
+    identificador se deriva de la clave pública, por lo que nadie lo asigna ni
+    lo aprueba. La clave privada se guarda protegida por la contraseña.
+  \item[Enlace de contacto] Un texto firmado (\code{p08:contact:\ldots}) que
+    cada usuario comparte para que otros lo añadan. Cualquiera puede comprobar
+    que lo firmó su dueño.
+  \item[Huella] Un resumen corto de la clave pública. Dos personas pueden
+    compararla en persona para asegurarse de que hablan con quien creen.
+  \item[Conversación] El intercambio de mensajes entre dos contactos activos.
+\end{description}
+
+% ---------------------------------------------------------------------
+\subsection{Operaciones}
+
+Las operaciones se agrupan en tres bloques. Todas, salvo las de cuenta, exigen
+una sesión iniciada.
+
+\subsubsection{Cuenta}
+
+\begin{tabularx}{\textwidth}{@{}p{3.2cm}L L@{}}
+\toprule
+\textbf{Operación} & \textbf{Resultado} & \textbf{Puede fallar si\ldots} \\
+\midrule
+\op{registrar}\newline\small alias, contraseña
+  & Crea la identidad y abre la sesión. Devuelve el perfil: identificador,
+    alias, huella y enlace de contacto.
+  & La contraseña tiene menos de 8 caracteres; el alias no tiene entre 1 y 64
+    caracteres; el dispositivo ya tiene una identidad. \\
+\op{iniciar sesión}\newline\small contraseña
+  & Desbloquea la identidad y abre la sesión. Devuelve el perfil.
+  & El dispositivo no tiene identidad; la contraseña es incorrecta. \\
+\op{cerrar sesión}
+  & El usuario pasa a estar desconectado. Se puede repetir sin efecto.
+  & --- \\
+\op{perfil}
+  & Identificador, alias, huella y enlace de contacto.
+  & --- \\
+\bottomrule
+\end{tabularx}
+
+\subsubsection{Contactos}
+
+Añadir a alguien es un acuerdo entre dos: uno envía la solicitud y el otro la
+acepta. Hasta entonces no pueden escribirse.
+
+\begin{tabularx}{\textwidth}{@{}p{3.2cm}L L@{}}
+\toprule
+\textbf{Operación} & \textbf{Resultado} & \textbf{Puede fallar si\ldots} \\
+\midrule
+\op{añadir contacto}\newline\small enlace
+  & Uno de cuatro desenlaces: \estado{solicitud enviada}; \estado{ya solicitado};
+    \estado{aceptado}, si esa persona ya nos lo había pedido; o
+    \estado{ya era contacto}.
+  & El enlace no es válido o su firma es falsa; es el propio enlace. \\
+\op{solicitudes}
+  & Las solicitudes recibidas, de la más antigua a la más reciente, con su
+    huella y un aviso si el alias coincide con el de otro contacto.
+  & --- \\
+\op{aceptar}\newline\small usuario
+  & El solicitante pasa a ser contacto activo y se le notifica.
+  & No hay solicitud de ese usuario. \\
+\op{rechazar}\newline\small usuario
+  & La solicitud se descarta. No se notifica, y esa persona puede volver a
+    pedirlo.
+  & No hay solicitud de ese usuario. \\
+\op{contactos}
+  & Todos los contactos, o los de un estado, con su huella.
+  & --- \\
+\op{eliminar contacto}\newline\small usuario
+  & Lo elimina en cualquier estado. Indica si existía.
+  & --- \\
+\bottomrule
+\end{tabularx}
+
+\subsubsection{Conversaciones}
+
+\begin{tabularx}{\textwidth}{@{}p{3.2cm}L L@{}}
+\toprule
+\textbf{Operación} & \textbf{Resultado} & \textbf{Puede fallar si\ldots} \\
+\midrule
+\op{enviar}\newline\small contacto, texto
+  & Devuelve el mensaje con su estado de entrega
+    (sección~\ref{sec:estados}). Si el receptor está conectado, normalmente ya
+    vuelve como entregado.
+  & El destinatario no es un contacto o aún no aceptó; el texto está vacío o
+    supera los 16\,KB. \\
+\op{historial}\newline\small contacto
+  & Las líneas de la conversación, en orden: mensajes \estado{recibidos},
+    \estado{enviados} (con su estado) y \estado{pendientes de llegar} cuando
+    falta uno intermedio.
+  & --- \\
+\op{esperar cambios}
+  & Espera hasta que una conversación pueda haber cambiado, para que una
+    interfaz se actualice sola sin consultar continuamente.
+  & --- \\
+\bottomrule
+\end{tabularx}
+
+% ---------------------------------------------------------------------
+\subsection{Estados de un mensaje enviado}
+\label{sec:estados}
+
+Cada mensaje enviado pasa por un ciclo de vida que el remitente puede ver en
+todo momento.
+
+\begin{center}
+\begin{tikzpicture}[
+    node distance=1.2cm and 1.6cm,
+    st/.style={rounded corners=3pt,draw=acento,fill=acentosuave,
+      font=\sffamily\small,minimum height=8mm,minimum width=27mm,align=center},
+    fin/.style={st,draw=exito,fill=exito!10},
+    mal/.style={st,draw=aviso,fill=avisosuave},
+    arr/.style={-{Stealth[length=2.2mm]},thick,color=gris},
+    lbl/.style={font=\scriptsize\color{gris},align=center}]
+  \node[st]  (q) {En cola};
+  \node[st,  right=of q] (a) {En los buzones\\[-1pt]\ok};
+  \node[fin, right=of a] (d) {Entregado\\[-1pt]\okok};
+  \node[mal, below=of a] (e) {No se pudo\\[-1pt]entregar};
+  \draw[arr] (q) -- node[lbl,above]{la red lo\\guarda} (a);
+  \draw[arr] (a) -- node[lbl,above]{el receptor\\lo recibe} (d);
+  \draw[arr] (q.north) to[bend left=28] node[lbl,above]{receptor conectado: directo} (d.north);
+  \draw[arr] (q) |- node[lbl,pos=0.75,below]{reintentos agotados} (e);
+  \draw[arr] (e) -| node[lbl,pos=0.25,below]{confirmación tardía} (d);
+\end{tikzpicture}
+\end{center}
+
+\begin{tabularx}{\textwidth}{@{}p{3.6cm}L@{}}
+\toprule
+\textbf{Estado} & \textbf{Qué significa para quien envía} \\
+\midrule
+\estado{En cola} & Está guardado en su dispositivo y se reintentará solo. \\
+\estado{En los buzones \ok{}} & Ya no depende de su dispositivo: la red lo guarda
+  hasta que el receptor lo recoja. \\
+\estado{Entregado \okok{}} & Está en el dispositivo del receptor. \\
+\estado{No se pudo entregar} & Se agotaron los reintentos. Si más tarde el
+  receptor confirma que lo tiene, pasa a entregado. \\
+\bottomrule
+\end{tabularx}
+
+Un estado nunca retrocede: un mensaje entregado no vuelve a aparecer como
+pendiente, aunque la red repita o desordene sus avisos.
+
+% ---------------------------------------------------------------------
+\subsection{Garantías}
+
+Son las promesas del sistema. Cada una se comprueba con pruebas automáticas
+(sección~\ref{sec:verificacion}).
+
+\begin{garantia}{Entrega a quien está desconectado}
+Un mensaje que llegó a los buzones se entrega cuando el receptor se conecta,
+siempre que lo haga en los 14 días siguientes.
+\end{garantia}
+
+\begin{garantia}{Ningún mensaje aparece dos veces}
+Aunque la red entregue un mensaje varias veces, aparece una sola vez en el
+historial.
+\end{garantia}
+
+\begin{garantia}{Cada uno, en el orden en que escribió}
+Los mensajes de un mismo remitente aparecen en el orden en que los escribió.
+Si falta uno intermedio, ocupa su lugar una línea de \emph{pendiente de
+llegar}, que se completa cuando llega; si no llega en 2 minutos, se deja atrás
+y el mensaje se muestra donde le corresponde cuando por fin aparece.
+\end{garantia}
+
+\begin{garantia}{Los dos ven la misma conversación}
+Ambos participantes ven los mensajes en el mismo orden, y una respuesta
+aparece siempre después del mensaje que responde, aunque los relojes de sus
+dispositivos no coincidan.
+\end{garantia}
+
+\begin{garantia}{Nada se pierde al reiniciar}
+El historial, los contactos y los mensajes en cola sobreviven a un reinicio
+del dispositivo, y los envíos pendientes continúan solos.
+\end{garantia}
+
+\begin{garantia}{Solo el destinatario lo lee; nadie lo falsifica}
+Únicamente el receptor puede leer un mensaje. Un mensaje alterado, o que
+suplanta a un contacto, no llega nunca al historial. Los nodos de la red no
+guardan texto legible.
+\end{garantia}
+
+\begin{garantia}{La caída de un nodo no se nota}
+Con uno de los tres nodos caído, el sistema funciona igual. Con dos caídos,
+los mensajes nuevos esperan en el dispositivo del remitente, se reintentan
+durante unos minutos y salen solos si la red se recupera a tiempo.
+\end{garantia}
+
+\begin{garantia}{Los contactos se pueden comprobar}
+Solo se añade un contacto con un enlace firmado por su dueño, y la huella
+permite verificarlo en persona.
+\end{garantia}
+
+% ---------------------------------------------------------------------
+\subsection{Limitaciones y decisiones de diseño}
+\label{sec:limitaciones}
+
+Las siguientes limitaciones son decisiones conscientes de esta fase. Para cada
+una se indica su justificación y la solución prevista para la Fase~2.
+
+\begin{xltabular}{\textwidth}{@{}>{\raggedright\arraybackslash\small}p{4.4cm}
+                               >{\raggedright\arraybackslash\small}X
+                               >{\raggedright\arraybackslash\small}p{4.1cm}@{}}
+\toprule
+\textbf{Limitación} & \textbf{Justificación} & \textbf{Posible solución para la Fase~2} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Limitación} & \textbf{Justificación} & \textbf{Posible solución para la Fase~2} \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+
+\textsf{\textbf{Se tolera la caída de un nodo, no de dos.}}
+Cada usuario tiene sus datos en tres nodos, y un mensaje se acepta cuando lo
+guardan dos. Con dos nodos caídos se pueden recoger los mensajes ya
+depositados, pero no depositar nuevos ni publicar la presencia: los envíos
+esperan en la cola del remitente.
+  & Exigir dos copias de tres garantiza que un mensaje aceptado sobrevive a la
+    pérdida de cualquier nodo. Es la configuración mínima con esa propiedad, y
+    cada réplica adicional encarece todos los envíos.
+  & Cinco réplicas con quórum de tres, que toleran dos caídas simultáneas sin
+    perder la mayoría. Alternativamente, aceptar el mensaje en los nodos
+    disponibles y replicarlo cuando los demás se recuperen. \\
+\midrule
+
+\textsf{\textbf{Solo se escriben contactos activos.}}
+Para escribir a alguien hace falta que haya aceptado la solicitud de
+contacto; hasta entonces solo viaja la solicitud.
+  & El mensaje se cifra con la clave pública del receptor, que llega con su
+    enlace. La aceptación mutua impide que un desconocido envíe mensajes no
+    deseados o llene los buzones de otro usuario; las solicitudes pendientes
+    están limitadas a cincuenta.
+  & Solicitudes de mensaje: un primer mensaje que acompaña a la solicitud y
+    se muestra aparte hasta aceptarla, junto con el bloqueo de remitentes y
+    un límite de envíos por remitente en los nodos. \\
+\midrule
+
+\textsf{\textbf{La conexión de un contacto es orientativa.}}
+Puede tardar hasta 30 segundos en reflejar una desconexión, y supone relojes
+sincronizados con menos de 30 segundos de error.
+  & La presencia es una concesión que caduca: el dispositivo no necesita
+    anunciar que se desconecta, algo imposible si se apaga de golpe. La firma
+    el propio usuario, de modo que ningún nodo puede prolongarla.
+  & Estimar el desfase de cada reloj respecto a los nodos (algoritmo de
+    Cristian), para no depender de la sincronización del sistema
+    operativo. \\
+\midrule
+
+\textsf{\textbf{Los reintentos tienen un límite.}}
+Tras 12 intentos sin éxito, entre unos 10 y 18 minutos, el mensaje queda como
+\emph{no se pudo entregar}.
+  & Un mensaje imposible de entregar no debe ocupar la cola indefinidamente
+    ni retener a los posteriores de su conversación.
+  & Reintento a petición del usuario y límite configurable. \\
+\midrule
+
+\textsf{\textbf{La confirmación de un mensaje diferido puede tardar.}}
+El \okok{} de un mensaje que pasó por los buzones se marca cuando el
+remitente recibe el acuse del receptor.
+  & Solo el receptor puede afirmar, con su firma, que tiene el mensaje; la
+    confirmación de un nodo no sería fiable.
+  & Se mantiene: es la semántica correcta. \\
+
+\end{xltabular}
+
+% ---------------------------------------------------------------------
+\subsection{Cómo se verifica}
+\label{sec:verificacion}
+
+El contrato es \textbf{ejecutable}: un conjunto de pruebas
+de aceptación (\path{tests/contracts/client_contract.py}) lo comprueba usando
+únicamente las operaciones de esta sección, sin conocer la implementación. Esas
+mismas pruebas se ejecutan hoy en dos versiones del sistema, una en memoria y
+otra distribuida sobre Ray.
+
+\begin{idea}
+En la Fase~2, la implementación nativa tendrá que superar \textbf{la misma
+suite, sin cambios}. Si la supera, cumple este contrato; si no, el contrato
+señala con precisión qué comportamiento se rompió.
+\end{idea}

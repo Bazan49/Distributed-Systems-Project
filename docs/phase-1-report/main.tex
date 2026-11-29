@@ -1,0 +1,152 @@
+% Reporte de la Fase 1 · P08 Mensajería segura descentralizada
+% Compilar:  cd report && pdflatex main.tex && pdflatex main.tex
+% (dos pasadas para que el índice y las referencias queden al día)
+
+\documentclass[11pt,a4paper]{article}
+
+% ---------- idioma y tipografía ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-noquoting,es-tabla]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.5cm,headheight=22pt]{geometry}
+\setlength{\parskip}{0.55em}
+\setlength{\parindent}{0pt}
+\linespread{1.08}
+
+% ---------- colores ----------
+\usepackage[table]{xcolor}
+\definecolor{acento}{HTML}{1F5A96}     % azul: títulos y elementos propios
+\definecolor{acentosuave}{HTML}{E8F0F8}
+\definecolor{gris}{HTML}{5B6573}
+\definecolor{grisclaro}{HTML}{F3F4F6}
+\definecolor{exito}{HTML}{2E7D4F}
+\definecolor{aviso}{HTML}{B25E09}
+\definecolor{avisosuave}{HTML}{FDF3E7}
+\definecolor{ray}{HTML}{C2570C}        % naranja: lo que aporta Ray
+
+% ---------- títulos de sección ----------
+\usepackage{titlesec}
+\titleformat{\section}
+  {\Large\sffamily\bfseries\color{acento}}{\thesection}{0.8em}{}
+  [{\color{acento!35}\titlerule[0.6pt]}]
+\titleformat{\subsection}
+  {\large\sffamily\bfseries\color{acento}}{\thesubsection}{0.7em}{}
+\titleformat{\subsubsection}
+  {\normalsize\sffamily\bfseries\color{gris}}{}{0em}{}
+\titlespacing*{\section}{0pt}{1.6em}{0.9em}
+\titlespacing*{\subsection}{0pt}{1.3em}{0.5em}
+
+% ---------- cabecera y pie ----------
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\sffamily\color{gris}P08 · Mensajería segura descentralizada}
+\fancyhead[R]{\small\sffamily\color{gris}Fase 1}
+\fancyfoot[C]{\small\sffamily\color{gris}\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{acento!30}\leaders\hrule height \headrulewidth\hfill}}
+
+% ---------- tablas, listas, cajas ----------
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xltabular}   % tablas tabularx que se parten entre páginas
+\usepackage{array}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\renewcommand{\arraystretch}{1.3}
+\usepackage{enumitem}
+\setlist{itemsep=0.25em,topsep=0.3em}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,babel}
+
+% Idea clave de una sección
+\newtcolorbox{idea}[1][]{enhanced,breakable,colback=acentosuave,colframe=acento,
+  boxrule=0pt,leftrule=3pt,arc=2pt,left=10pt,right=10pt,top=6pt,bottom=6pt,
+  fontupper=\small,#1}
+
+% Advertencia o límite
+\newtcolorbox{limite}[1][]{enhanced,breakable,colback=avisosuave,colframe=aviso,
+  boxrule=0pt,leftrule=3pt,arc=2pt,left=10pt,right=10pt,top=6pt,bottom=6pt,
+  fontupper=\small,#1}
+
+% Una garantía numerada del contrato
+\newcounter{garantia}
+\newtcolorbox{garantia}[1]{enhanced,breakable,colback=white,colframe=acento!40,
+  boxrule=0.5pt,arc=2pt,left=10pt,right=10pt,top=11pt,bottom=6pt,before skip=12pt,
+  fonttitle=\sffamily\bfseries\small,coltitle=acento,colbacktitle=acentosuave,
+  attach boxed title to top left={xshift=8pt,yshift=-2.5mm},
+  boxed title style={boxrule=0pt,arc=1pt},
+  title={\stepcounter{garantia}G\thegarantia\ \ #1}}
+
+% Etiquetas Ray / propio del mapa de dependencias
+\newtcbox{\chipray}{on line,colback=ray!12,colframe=ray!60,boxrule=0.4pt,arc=2pt,
+  boxsep=0pt,left=3pt,right=3pt,top=1.5pt,bottom=1.5pt,fontupper=\sffamily\scriptsize\bfseries\color{ray}}
+\newtcbox{\chippropio}{on line,colback=acentosuave,colframe=acento!60,boxrule=0.4pt,arc=2pt,
+  boxsep=0pt,left=3pt,right=3pt,top=1.5pt,bottom=1.5pt,fontupper=\sffamily\scriptsize\bfseries\color{acento}}
+\newcommand{\ray}{\chipray{Ray}}
+\newcommand{\propio}{\chippropio{Propio}}
+
+% Hueco de una sección todavía por escribir
+\newcommand{\pendiente}[1]{%
+  \begin{tcolorbox}[colback=grisclaro,colframe=gris!50,boxrule=0.4pt,arc=2pt,
+    fontupper=\small\color{gris}]
+  \textbf{Pendiente.} #1
+  \end{tcolorbox}}
+
+% Marcas de entrega: ✓ (en los buzones) y ✓✓ (entregado)
+\usepackage{amssymb}
+\newcommand{\ok}{\ensuremath{\checkmark}}
+\newcommand{\okok}{\ensuremath{\checkmark\!\!\checkmark}}
+
+% Términos y nombres de código
+\newcommand{\op}[1]{\textsf{\textbf{#1}}}          % una operación del contrato
+\newcommand{\code}[1]{\texttt{\small #1}}
+% \path{ruta/de/archivo.py}: rutas largas que se cortan por las barras (paquete url)
+\newcommand{\estado}[1]{\textsf{\small #1}}
+
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={P08 · Mensajería segura descentralizada · Fase 1},
+  pdfauthor={Aixa Bazán Rodríguez, Amanda Medina Solis}}
+
+% =====================================================================
+\begin{document}
+
+% ---------- portada ----------
+\begin{titlepage}
+  \centering
+  \vspace*{3.2cm}
+  {\sffamily\small\color{gris} SISTEMAS DISTRIBUIDOS · 2026\par}
+  \vspace{0.6cm}
+  {\sffamily\bfseries\Huge\color{acento} Mensajería segura\\[0.25em]descentralizada\par}
+  \vspace{0.5cm}
+  {\sffamily\Large\color{gris} Proyecto P08 · Reporte de la Fase 1\par}
+  \vspace{0.3cm}
+  {\sffamily\large Prototipo distribuido sobre Ray\par}
+  \vspace{1.6cm}
+  {\color{acento}\rule{0.35\textwidth}{0.8pt}\par}
+  \vspace{1.2cm}
+  {\large Aixa Bazán Rodríguez\par}
+  \vspace{0.2cm}
+  {\large Amanda Medina Solis\par}
+  \vspace{0.6cm}
+  {\sffamily Grupo C412\par}
+  \vfill
+  {\small\color{gris} Facultad de Matemática y Computación\\Universidad de La Habana\par}
+  \vspace{0.4cm}
+  {\small\color{gris} \today\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\input{sections/00_introduccion}
+\input{sections/01_prototipo}
+\input{sections/02_arquitectura}
+\input{sections/03_contrato}
+\input{sections/04_dependencias}
+\input{sections/05_experimento}
+\input{sections/06_puerta_salida}
+
+\end{document}

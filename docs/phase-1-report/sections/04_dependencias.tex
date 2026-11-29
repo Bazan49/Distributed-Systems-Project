@@ -1,0 +1,183 @@
+\section{Mapa de dependencias del middleware}
+\label{sec:dependencias}
+
+Esta sección recorre los problemas distribuidos que el sistema tiene que
+resolver y, para cada uno, indica qué lo resuelve en la Fase~1 y qué pregunta
+deja abierta para el rediseño sin Ray. En la columna del mecanismo, las
+etiquetas señalan quién aporta cada pieza: \ray\ el runtime de Ray y
+\propio\ código del proyecto.
+
+El sistema tiene dos tipos de proceso, y el mapa se divide igual: el
+\textbf{cliente}, que es el dispositivo de cada usuario, y los \textbf{nodos de
+servicio}, que guardan los buzones y el directorio.
+
+\begin{idea}
+Ray se usa para tres cosas: \emph{alojar procesos}, \emph{encontrarlos por
+nombre} y \emph{llamarlos con un plazo}. Todo lo que define el comportamiento
+(reintentos, orden, deduplicación, confirmaciones, persistencia y seguridad) es
+código propio, y por tanto se conserva en la Fase~2.
+\end{idea}
+
+% Columnas: problema | qué hay que resolver | mecanismo | pregunta
+\newcolumntype{P}{>{\raggedright\arraybackslash\sffamily\bfseries\small}p{2.65cm}}
+\newcolumntype{D}{>{\raggedright\arraybackslash\small}X}
+\newcolumntype{M}{>{\raggedright\arraybackslash\small}p{5.3cm}}
+\newcolumntype{Q}{>{\raggedright\arraybackslash\small\itshape}p{3.1cm}}
+\newcommand{\cabeceramapa}{%
+  \toprule
+  \textnormal{\textbf{Problema}} & \textbf{Qué hay que resolver} &
+  \textbf{Mecanismo en Fase 1} & \textnormal{\textbf{Pregunta para la Fase 2}} \\
+  \midrule}
+
+% =====================================================================
+\subsection{Cliente}
+
+En el cliente, Ray aporta dos actores con papeles distintos. El
+\textbf{actor del dispositivo} es el teléfono del usuario: un proceso con
+estado que vive mientras el dispositivo está encendido. El \textbf{actor del
+buzón de entrada} (\emph{inbox}) es el punto donde otros usuarios le dejan
+mensajes directos, y solo existe mientras el usuario está conectado.
+
+\begin{xltabular}{\textwidth}{@{}PDMQ@{}}
+\cabeceramapa
+\endfirsthead
+\cabeceramapa
+\endhead
+\bottomrule
+\endlastfoot
+
+Alojar cada dispositivo
+  & Cada usuario necesita un proceso propio, que conserve su sesión (con la
+    clave privada desbloqueada solo en memoria) y que su interfaz pueda
+    invocar desde otro proceso.
+  & \ray\ Un \textbf{actor del dispositivo}. Es un actor y no una tarea porque
+    tiene estado vivo (sesión, bucle periódico) y debe atender muchas llamadas
+    a lo largo del tiempo. No se reinicia si muere: equivale a un teléfono
+    que se apaga. \propio\ Las operaciones expuestas son las del contrato.
+  & ¿Quién arranca y supervisa el proceso del dispositivo, y con qué
+    protocolo le habla su interfaz? \\
+\midrule
+
+Ser alcanzable por la identidad
+  & Para recibir un mensaje directo, otro usuario tiene que encontrar este
+    dispositivo conociendo solo su identificador, sin un servidor de
+    cuentas.
+  & \ray\ Un \textbf{actor del buzón de entrada}, registrado con el nombre del
+    identificador del usuario. Es un actor porque necesita un nombre estable
+    que cualquiera pueda buscar y una vida que coincida con estar conectado.
+    Es \emph{asíncrono} para retener a muchos remitentes a la vez.
+    \propio\ El receptor recoge sus mensajes del buzón (\emph{pull}), así
+    controla su ritmo y no expone su dispositivo a los remitentes.
+  & ¿Dónde vive el punto de encuentro de cada usuario, si un dispositivo
+    real no acepta conexiones entrantes? \\
+\midrule
+
+Entrega directa con plazo
+  & Si el receptor está conectado, el mensaje debe llegarle al momento, y
+    el remitente debe saber pronto si llegó para, si no, usar los buzones.
+  & \ray\ Llamada remota al buzón de entrada, cuyo \emph{resultado futuro} se
+    espera con un plazo. \propio\ La semántica: \emph{entregado} solo si el
+    receptor lo guardó; sin respuesta en 1,5\,s cuenta como fallo.
+  & ¿Basta petición--respuesta con identificador y plazo sobre una conexión
+    propia? \\
+\midrule
+
+Entrega a quien está desconectado
+  & El mensaje debe esperar en la red mientras el receptor no esté, sin
+    depender de que el remitente siga conectado.
+  & \ray\ Llamadas a los actores de los nodos de servicio (ver
+    sección~\ref{sec:nodos}). \propio\ Depósito en 2 de 3 nodos, recogida al
+    conectarse y confirmación a los nodos para que lo borren.
+  & Se conserva: depende del protocolo con los nodos. \\
+\midrule
+
+Fallos y reintentos
+  & La red y los nodos fallan; ningún mensaje debe perderse por ello.
+  & \ray\ \emph{Desactivado a propósito}: una llamada no se repite sola, porque
+    podría duplicar un mensaje o repetir una petición firmada.
+    \propio\ Cola duradera y reintentos con espera exponencial y aleatoria
+    (12 intentos), sin adelantar un mensaje a los anteriores de su
+    conversación.
+  & Ya definida: entrega al menos una vez, sin duplicados en el receptor. \\
+\midrule
+
+Duplicados y desorden
+  & Un mismo mensaje puede llegar dos veces, por la vía directa y por los
+    buzones, y los mensajes pueden llegar desordenados.
+  & \ray\ Nada. \propio\ Supresión de duplicados por identificador; orden por
+    remitente con números de secuencia y detección de huecos; relojes de
+    Lamport para que ambos vean la misma conversación.
+  & Ninguna: es independiente del transporte. \\
+\midrule
+
+Saber quién está conectado
+  & Para elegir entre entrega directa y buzones hay que saber si el
+    receptor está conectado, sin un servidor central.
+  & \ray\ Que exista el actor del buzón de entrada del usuario.
+    \propio\ Un registro de presencia firmado, válido 30\,s, que se renueva y
+    se publica con quórum en el directorio de los nodos.
+  & ¿Cómo se anuncia la presencia y, con ella, la dirección del punto de
+    encuentro? \\
+\midrule
+
+Confirmar la entrega diferida
+  & Quien envió por los buzones no está presente cuando el receptor recoge;
+    aun así debe enterarse de que el mensaje llegó.
+  & \ray\ Nada más que el transporte. \propio\ El receptor responde con un
+    acuse de recibo cifrado y firmado, que viaja como un mensaje más y se
+    puede aplicar varias veces sin efecto.
+  & Ninguna: es independiente del transporte. \\
+\midrule
+
+Concurrencia dentro del dispositivo
+  & El bucle periódico, la interfaz y la recepción directa usan el mismo
+    estado al mismo tiempo.
+  & \ray\ El actor del dispositivo atiende hasta 4 llamadas a la vez, en
+    hilos, para que esperar novedades no bloquee un envío.
+    \propio\ Un único candado ordena todos los accesos, incluidos los hilos
+    propios (bucle y recepción) que Ray no gestiona.
+  & ¿Hilos con candado o programación asíncrona en el proceso nativo? \\
+\midrule
+
+Avisar a la interfaz
+  & La interfaz vive en otro proceso y debe mostrar un mensaje nuevo en
+    cuanto llega, sin consultar sin parar.
+  & \ray\ Una llamada remota que queda bloqueada hasta que hay novedades, o
+    hasta 20\,s. \propio\ Un contador de cambios que el cliente incrementa al
+    guardar mensajes o cambiar estados.
+  & ¿Notificaciones o espera larga sobre la conexión con la interfaz? \\
+\midrule
+
+Caída del dispositivo
+  & Si el proceso del dispositivo muere, al volver no debe faltar nada:
+    cuenta, historial ni mensajes pendientes.
+  & \ray\ Nada: el actor no se reinicia. \propio\ Todo el estado en SQLite;
+    historial y estado de orden se guardan en una sola transacción; al
+    iniciar sesión se reanudan los envíos y los plazos pendientes.
+  & Ninguna: la recuperación ya es propia. \\
+\midrule
+
+Red no confiable
+  & Ni los nodos ni los demás procesos son de confianza: pueden leer,
+    alterar o falsificar lo que circula.
+  & \ray\ Nada: cualquier proceso del clúster puede llamar a cualquier actor
+    conocido. \propio\ Cifrado y firma de extremo a extremo; todo lo
+    recibido se valida estrictamente; los nodos solo ven sobres cifrados.
+  & ¿Autenticación del canal (por ejemplo, TLS) además del cifrado de
+    extremo a extremo? \\
+\midrule
+
+Observabilidad
+  & Reconstruir el recorrido de un mensaje entre varios procesos.
+  & \ray\ No se usa: panel desactivado y registros sin reenviar.
+    \propio\ Eventos JSON por proceso con identificadores estables, sin datos
+    sensibles, y una herramienta que sigue un mensaje de principio a fin.
+  & Ninguna nueva: solo cambia dónde se recogen los registros. \\
+\end{xltabular}
+
+% =====================================================================
+\subsection{Nodos de servicio}
+\label{sec:nodos}
+
+\pendiente{Tabla con el mismo formato para los problemas distribuidos de los
+nodos de servicio.}

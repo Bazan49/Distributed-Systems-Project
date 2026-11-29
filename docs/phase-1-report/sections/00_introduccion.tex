@@ -1,0 +1,20 @@
+\section{Introducción}
+
+Cuando los usuarios pueden estar desconectados y no se permite guardar todas
+las conversaciones en una base de datos central, enviar un mensaje deja de ser
+una operación simple: hay que guardarlo en algún sitio mientras el receptor no
+está, entregarlo cuando vuelva, ordenarlo, evitar duplicados y, sobre todo,
+impedir que nadie más pueda leerlo o falsificarlo.
+
+Este proyecto construye un servicio de mensajería uno a uno con esas
+propiedades. Cada usuario se identifica por un par de claves que genera su
+propio dispositivo; los mensajes se cifran de extremo a extremo; y un pequeño
+conjunto de \emph{nodos de servicio} guarda temporalmente, replicados, los
+mensajes de quien está desconectado, sin poder leerlos.
+
+En esta primera fase el sistema se ejecuta de forma distribuida sobre
+\textbf{Ray}: cada nodo y cada dispositivo es un proceso independiente. Ray se
+utiliza solo como infraestructura de comunicación y está aislado en unos pocos
+adaptadores, de modo que la lógica del sistema, y el contrato que se describe
+en la sección~\ref{sec:contrato}, se mantendrán al sustituirlo en la Fase~2.
+
