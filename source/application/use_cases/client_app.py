@@ -158,6 +158,7 @@ class ClientPolicy:
     collect_limit: int = 100
 
     def __post_init__(self) -> None:
+        """Refuse intervals that are not positive and a collect limit out of range."""
         for name in ("membership_refresh_ms", "collect_interval_ms", "collect_limit"):
             value = getattr(self, name)
             if not is_int(value) or value < 1:
@@ -180,8 +181,12 @@ class Profile:
 
 
 class EntryKind(str, Enum):
+    """What one line of a conversation is."""
+
     RECEIVED = "received"
+    """A text the contact wrote."""
     SENT = "sent"
+    """A text the local user wrote (it carries its delivery status)."""
     MISSING = "missing"
     """A seq of the contact that never arrived: "waiting for this message"."""
 
@@ -232,6 +237,14 @@ class TickReport:
 
 @dataclass
 class _Session:
+    """What exists only while someone is logged in, and depends on who it is.
+
+    The unlocked identity (it signs and decrypts), the peer transport (it is
+    addressed by the user's id), the directory client (it publishes the
+    user's presence) and the delivery service (it sends through both).
+    Logging out drops all of it.
+    """
+
     identity: UnlockedIdentity
     peers: PeerTransportPort
     directory: DirectoryClient
@@ -256,6 +269,19 @@ class ClientApp:
         presence_policy: PresencePolicy | None = None,
         rng: random.Random | None = None,
     ) -> None:
+        """Wire every client use case over the given ports.
+
+        Args:
+            crypto, store, clock: the device's cryptography, local store and clock.
+            gateway: how the client talks to the service nodes.
+            peers_for: the direct transport of a user, built on each login
+                because it is addressed by the logged-in user's id.
+            policy: how often ``tick`` does its periodic network work.
+            ordering, delivery_policy, quorum_policy, presence_policy: the
+                tunable limits of each use case; ``None`` keeps their defaults.
+            rng: source of the retry jitter; ``None`` uses the operating
+                system's randomness. Tests pass a seeded one.
+        """
         self._crypto = crypto
         self._store = store
         self._clock = clock
@@ -295,6 +321,7 @@ class ClientApp:
         self._listeners.append(listener)
 
     def _changed(self) -> None:
+        """Tell every change listener that a conversation may look different."""
         for listener in list(self._listeners):
             listener()
 
@@ -441,7 +468,6 @@ class ClientApp:
             for m in self._store.list_outgoing(conversation_id=conversation)[-limit:]
             if m.kind is MessageKind.TEXT
         ]
-        # Sorted rather than merged: nothing assumes a peer's timestamps grow.
         ordered = sorted(
             [(e, contact) for e in received] + [(e, me) for e in sent],
             key=lambda pair: (pair[0].lamport, pair[1].value, pair[0].seq),
@@ -495,7 +521,12 @@ class ClientApp:
 
     def _start(self, identity: UnlockedIdentity) -> Profile:
         """Open a session for ``identity``: listen, resume ordering, announce presence."""
+        # 1. Close any previous session: logging in again replaces it.
         self.logout()
+
+        # 2. Build what depends on WHO is logged in. The direct transport is
+        #    addressed by the user's id; the directory client signs presence
+        #    records with their key; delivery sends through both.
         peers = self._peers_for(identity.user_id)
         directory = DirectoryClient(
             identity, self._quorum, self._crypto, self._clock, self._presence_policy
@@ -510,11 +541,25 @@ class ClientApp:
             self._rng,
         )
         self._session = _Session(identity, peers, directory, delivery)
-        self._last_run_ms.clear()  # first tick refreshes and collects at once
+
+        # 3. Forget when the periodic tasks last ran, so the first tick
+        #    refreshes the membership and collects the mailboxes at once.
+        self._last_run_ms.clear()
+
+        # 4. Start taking direct envelopes: from now on peers can reach us.
         peers.start_listening(self._on_direct)
+
+        # 5. Reload the ordering state of every contact, so the gap timers of
+        #    messages waiting since the last session run again.
         self._receiver.resume(identity)
+
+        # 6. Find out which nodes are alive before talking to them.
         self._refresh_membership_if_due()
+
+        # 7. Announce the presence ("online until..."), so senders try the
+        #    direct path instead of the mailboxes.
         directory.renew_if_due()
+
         log.info("session.started", user=identity.user_id)
         return self._profile(identity)
 
@@ -524,6 +569,13 @@ class ClientApp:
             raise EnvelopeNotAcceptedError("envelope not settled")
 
     def _deliver(self, session: _Session) -> DeliveryReport:
+        """Run one delivery round now, right after something was queued.
+
+        ``send``, ``add_contact`` and ``accept`` call it so that what the user
+        just did leaves at once instead of waiting for the next ``tick``. It
+        refreshes the membership first if it is due, so the round asks live
+        nodes, and tells the listeners if some message changed state.
+        """
         self._refresh_membership_if_due()
         report = session.delivery.deliver_due()
         if _changes_status(report):
@@ -531,6 +583,13 @@ class ClientApp:
         return report
 
     def _collect(self, session: _Session) -> BatchResult:
+        """Collect the user's mailboxes, receive what came, and confirm it.
+
+        In this order: ask the nodes for the pending envelopes (one signed
+        COLLECT request), receive them all, queue receipts for the texts that
+        arrived, and finally acknowledge to the nodes every envelope that was
+        settled, in batches of at most ``MAX_ACK_IDS`` ids, so they delete it.
+        """
         identity = session.identity
         request = self._mailbox_request(
             identity, MailboxAction.COLLECT, limit=self._policy.collect_limit
@@ -559,6 +618,11 @@ class ClientApp:
         limit: int = 0,
         message_ids: Sequence[MessageId] = (),
     ) -> MailboxRequest:
+        """A request to the user's own mailbox, signed with their key and dated now.
+
+        The nodes accept it only from the owner of the mailbox, only while it
+        is fresh, and only once (each request carries its own nonce).
+        """
         return MailboxRequest.build(
             action=action,
             public_key=identity.public_key,
@@ -569,6 +633,11 @@ class ClientApp:
         )
 
     def _refresh_membership_if_due(self) -> bool:
+        """Ping every node if the last check is older than the policy says.
+
+        Returns True if it pinged. Keeping the view of live nodes fresh lets
+        reads and writes ask nodes that answer instead of waiting for dead ones.
+        """
         if not self._due("membership", self._policy.membership_refresh_ms):
             return False
         self._quorum.refresh_membership()
@@ -584,11 +653,17 @@ class ClientApp:
         return True
 
     def _require_session(self) -> _Session:
+        """The current session.
+
+        Raises:
+            NotLoggedInError: nobody is logged in.
+        """
         if self._session is None:
             raise NotLoggedInError("log in first")
         return self._session
 
     def _profile(self, identity: UnlockedIdentity) -> Profile:
+        """The user as the interface shows it: id, alias, fingerprint and link."""
         return Profile(
             user_id=identity.user_id,
             alias=identity.alias,
