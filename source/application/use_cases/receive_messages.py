@@ -194,8 +194,9 @@ class ReceiveResult:
 
     ``sender`` and ``kind`` are those of the envelope itself, known only once
     it was verified and decrypted; None for envelopes refused or skipped
-    before that (not for me, duplicate, unknown sender, bad signature,
-    unreadable).
+    before that (not for me, unknown sender, bad signature, unreadable). A
+    duplicate of a message already in the history takes them from the stored
+    copy, which was verified when it arrived.
     """
 
     message_id: MessageId
@@ -308,7 +309,15 @@ class ReceiveMessagesService:
         if envelope.receiver != session.user_id:
             return outcome(ReceiveStatus.NOT_FOR_ME)
         if self._store.has_received(message_id):
-            return outcome(ReceiveStatus.DUPLICATE)
+            stored = self._store.get_received(message_id)
+            if stored is None:  # seen, but no longer in the history
+                return outcome(ReceiveStatus.DUPLICATE)
+            return ReceiveResult(
+                message_id,
+                ReceiveStatus.DUPLICATE,
+                sender=stored.sender,
+                kind=stored.kind,
+            )
         contact = self._store.get_contact(envelope.sender)
         if contact is None and self._contacts is not None:
             contact = self._contacts.introduce(session, envelope)

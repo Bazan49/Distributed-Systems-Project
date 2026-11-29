@@ -7,8 +7,13 @@ days later, and the sender is not there to see it. So the receiver writes
 back:
 
 * ``send_receipts`` (receiver side): after collecting from the mailboxes, it
-  queues one RECEIPT per conversation with the ids of the text messages it
-  just stored (or durably buffered). A receipt is an ordinary message:
+  queues one RECEIPT per conversation with the ids of the text messages that
+  are on the device: stored or durably buffered by this collect, and also
+  copies of texts it already had. A text can reach the device directly while
+  the sender, whose call timed out, already left it in the mailboxes; the
+  sender never learned of the direct delivery, so only a receipt for the
+  mailbox copy tells it. A receipt sent twice is harmless, since applying it
+  is idempotent. A receipt is an ordinary message:
   encrypted, signed, ordered and retried like any other, so the nodes cannot
   read it, fake it or tell it apart from a text.
 * ``on_released`` (sender side): when a RECEIPT is stored, the messages it
@@ -46,9 +51,14 @@ __all__ = ["ReceiptsService"]
 
 log = get_logger(__name__)
 
-# Statuses of a received envelope that mean "it is on this device now".
-_STORED = frozenset(
-    {ReceiveStatus.DELIVERED, ReceiveStatus.BUFFERED, ReceiveStatus.LATE}
+# Statuses of a received envelope that mean "it is on this device".
+_ON_DEVICE = frozenset(
+    {
+        ReceiveStatus.DELIVERED,
+        ReceiveStatus.BUFFERED,
+        ReceiveStatus.LATE,
+        ReceiveStatus.DUPLICATE,
+    }
 )
 
 
@@ -73,7 +83,7 @@ class ReceiptsService:
         confirmed: dict[UserId, list[MessageId]] = {}
         for result in results:
             if (
-                result.status in _STORED
+                result.status in _ON_DEVICE
                 and result.kind is MessageKind.TEXT
                 and result.sender is not None
             ):

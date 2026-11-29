@@ -444,6 +444,22 @@ class SqliteLocalStore(LocalStorePort):
         )
         return row is not None
 
+    def get_received(self, message_id: MessageId) -> ReceivedMessage | None:
+        """Return one message of the history, or ``None`` if it is not there."""
+        row = self._fetch_one(
+            """
+            SELECT message_id, conversation_id, sender, seq, kind, body,
+                   sent_at_ms, received_at_ms, lamport
+            FROM received_messages WHERE message_id = ?
+            """,
+            (message_id.value,),
+        )
+        return (
+            None
+            if row is None
+            else _decode(_received_from_row, row, "received message")
+        )
+
     def list_received(
         self, conversation_id: ConversationId, limit: int = 100
     ) -> list[ReceivedMessage]:
