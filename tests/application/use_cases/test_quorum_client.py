@@ -1,4 +1,4 @@
-"""Tests for the QuorumClient (task 1B.7), on the in-memory gateway.
+"""Tests for the QuorumClient, on the in-memory gateway.
 
 Acceptance criterion: with a fake gateway, the loss of 1 node does not stop a
 message from being accepted; with 2 nodes down the message is not accepted and

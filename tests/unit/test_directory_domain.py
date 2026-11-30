@@ -1,4 +1,4 @@
-"""Tests for source.domain.directory (task 1B.5, domain part)."""
+"""Tests for source.domain.directory ."""
 
 from dataclasses import replace
 from typing import Any

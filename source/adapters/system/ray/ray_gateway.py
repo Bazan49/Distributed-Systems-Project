@@ -1,7 +1,7 @@
-"""RayNodeGateway: the real ``NodeGatewayPort``, talking to the node actors (task 2.3).
+"""RayNodeGateway: the real ``NodeGatewayPort``, talking to the node actors.
 
 The client's quorum logic (``QuorumClient``) only knows the port. This adapter
-turns each port call into calls to the service-node actors of task 2.2
+turns each port call into calls to the service-node actors of the Ray cluster
 (``ServiceNode`` in ``ray_node.py``) and turns whatever happens into
 ``NodeReply`` values. The quorum logic never sees a Ray exception.
 
@@ -156,7 +156,7 @@ class RayNodeGateway:
         self._namespace = namespace
         self._handles: dict[NodeId, Any] = {}  # cache of actor handles
 
-    # ---- discovery (task 2.4) ----
+    # ---- discovery ----
     @classmethod
     def from_seeds(
         cls,

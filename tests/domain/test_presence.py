@@ -1,4 +1,4 @@
-"""Tests for the pure presence rules (task 1B.8, domain part)."""
+"""Tests for the pure presence rules ."""
 
 import pytest
 

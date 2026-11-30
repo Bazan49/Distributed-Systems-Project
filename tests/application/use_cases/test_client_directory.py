@@ -1,4 +1,4 @@
-"""Tests for the client's directory use case (task 1B.8), with a fake clock.
+"""Tests for the client's directory use case, with a fake clock.
 
 Acceptance criterion: the presence is renewed with a fake clock.
 

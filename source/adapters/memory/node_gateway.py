@@ -1,11 +1,10 @@
 """In-memory fake of the whole service cluster, behind NodeGatewayPort.
 
 Each node runs the REAL node services (``MailboxService`` and
-``DirectoryService``) over in-memory stores, exactly what the Ray node actor
-(task 2.2) wraps. So a forged mailbox request or directory record is refused
+``DirectoryService``) over in-memory stores, exactly what the Ray node actor wraps. So a forged mailbox request or directory record is refused
 here just as it would be in the cluster. Nodes can be "killed" and "revived"
 by the test (``set_down`` / ``set_up``), which is what lets us test quorum
-logic without Ray. The real adapter (task 2.3) replaces this with Ray.
+logic without Ray. The real adapter replaces this with Ray.
 """
 
 from collections.abc import Callable, Sequence

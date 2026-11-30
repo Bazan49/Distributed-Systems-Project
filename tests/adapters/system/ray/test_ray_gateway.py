@@ -1,4 +1,4 @@
-"""RayNodeGateway against real node actors (task 2.3).
+"""RayNodeGateway against real node actors.
 
 Acceptance criterion: it passes the contract of the port (the same
 ``NodeGatewayContract`` the in-memory gateway passes).

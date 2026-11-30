@@ -157,7 +157,7 @@ def crash_node(
     """Make the node's process die and let RAY restart it (``max_restarts``).
 
     Unlike ``kill_node`` + ``restart_node``, nobody restarts it by hand: this
-    checks the automatic recovery of task 2.2. Returns when a NEW process
+    checks the automatic recovery. Returns when a NEW process
     answers. The handle stays valid.
 
     Raises:

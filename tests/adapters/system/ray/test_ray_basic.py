@@ -1,4 +1,4 @@
-"""Basic test to verify Ray is working (Task 2.1)."""
+"""Basic test to verify Ray is working"""
 
 import pytest
 import ray

@@ -1,4 +1,4 @@
-"""Tests for the directory service (task 1B.5), on in-memory adapters, a fake crypto
+"""Tests for the directory service , on in-memory adapters, a fake crypto
 and a manual clock."""
 
 import logging
