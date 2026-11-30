@@ -5,12 +5,7 @@ Los datos medidos de la última ejecución están en
 
 ## Predicción
 
-Escrita antes de ejecutar. Es la misma configuración que E0 (3 nodos, semilla
-7, ciclo de 200 ms) y el receptor está desconectado, así que todo va por los
-buzones. Lo único que cambia es que fallan los nodos de servicio, en tres
-fases:
-
-1. **Un nodo muere y Ray lo reinicia** (en medio de una ráfaga de envíos). Ray
+1. **Un nodo muere y Ray lo reinicia**, en medio de una ráfaga de envíos. Ray
    levanta un proceso nuevo en uno o dos segundos. Ningún envío lo nota: los
    otros dos nodos bastan para el quórum, así que los 50 vuelven como
    aceptados. Como mucho, los que estaban en curso al morir el nodo tardan
@@ -26,62 +21,58 @@ fases:
    después (la espera tras el cuarto intento fallido). Los 50 se aceptan en
    una sola vuelta.
 
-Al final vuelven los nodos y el receptor se conecta. Recibe los 150 mensajes,
-sin duplicados y en orden, y el emisor acaba viéndolos todos como entregados.
-Ray solo aporta el reinicio de la fase 1; las fases 2 y 3 las resuelven el
-quórum y la cola de reintentos del cliente.
+Al conectarse, el receptor recibe los 150 mensajes, sin duplicados y en orden,
+y el emisor acaba viéndolos todos como entregados. Ray solo aporta el reinicio
+de la fase 1; las fases 2 y 3 las resuelven el quórum y la cola de reintentos
+del cliente.
 
 ## Conclusión
 
-Las cifras exactas de esta ejecución están en
-[`results/e2_node_crash/observed.md`](../results/e2_node_crash/observed.md) y
-en la subsección E2 del reporte, que las toma de la evidencia con
-`python -m experiments.e2_report`.
+La predicción se cumple en cuanto a la corrección: no se pierde ningún mensaje
+en ninguna fase. El receptor recibe los 150, sin duplicados y en orden, y el
+emisor los ve todos como entregados.
 
-La predicción se cumple en cuanto a la corrección: **no se pierde ningún
-mensaje en ninguna fase**. El receptor recibe los 150, sin duplicados y en
-orden, y el emisor los ve todos como entregados. En las dos fases con un nodo
-caído, los 100 envíos vuelven como aceptados. Con dos nodos caídos, los 50
-vuelven como en cola y se aceptan todos cuando vuelve un nodo.
+| Fase | p50 | p95 | Máximo | Estado al volver |
+|---|---|---|---|---|
+| E0, por los buzones | 16,8 ms | 19,0 ms | 21,1 ms | 50 aceptados |
+| Reinicio por Ray | 16,4 ms | 23,1 ms | 1049,9 ms | 50 aceptados |
+| Un nodo caído | 15,5 ms | 18,5 ms | 20,1 ms | 50 aceptados |
+| Dos nodos caídos | 6,5 ms | 10,2 ms | 20,1 ms | 50 en cola |
 
-Por fases:
+1. **Reinicio por Ray.** El proceso nuevo responde 1,22 s después de morir el
+   anterior. La predicción falla en un punto: el envío que sale justo después
+   de la caída tarda 1,05 s. Lo retiene el propio envío. Antes de depositar el
+   mensaje, el cliente consulta a los nodos si el receptor está conectado, y
+   esa consulta espera la respuesta de los tres. Los nodos 2 y 3 responden en
+   milisegundos, pero la llamada al nodo 1, que acaba de morir, no falla hasta
+   que Ray detecta su muerte. En la traza, el mensaje entra en la cola 3 ms
+   después de morir el nodo, el cliente marca el nodo 1 como sospechoso un
+   segundo más tarde y el mensaje se acepta 16 ms después, en su primer
+   intento. El depósito no tiene este problema porque se conforma con dos
+   respuestas. La consulta podría seguir en cuanto llega un registro vigente o
+   en cuanto dos nodos responden que no lo tienen: si se equivoca, el mensaje
+   solo cambia de vía.
+2. **Un nodo caído.** Se cumple, y el p95 tampoco sube: la latencia no empeora
+   respecto a E0, porque la llamada al nodo caído falla al momento, sin agotar
+   el plazo.
+3. **Dos nodos caídos.** Se cumple. El primer mensaje falla 4 veces, con
+   esperas de 0,9, 1,2, 3,2 y 6,8 s. Se acepta 2,2 s después de que vuelva el
+   nodo, y los 50 salen en la misma vuelta. Ese retraso no depende del nodo,
+   sino de la espera en curso del primer mensaje.
 
-1. **Reinicio por Ray.** El proceso nuevo del nodo responde poco más de un
-   segundo después de morir el anterior, y los envíos vuelven como aceptados.
-   La predicción falla en un punto: el envío que sale justo después de la
-   caída tarda más de un segundo. No es Ray: en una prueba aislada, `ray.wait`
-   devuelve las dos respuestas de los nodos vivos en milisegundos aunque el
-   tercero se esté reiniciando. Lo retiene el propio cliente. Una operación de
-   su bucle periódico que espera a **todos** los nodos (el *ping* de membresía
-   o la recogida) se queda esperando al nodo que se reinicia, y el envío
-   espera detrás de ella porque el cliente atiende todo con un único candado.
-   En la traza, el mensaje se acepta en su primer intento, justo después de
-   que el cliente registra el fallo del nodo.
-2. **Un nodo caído.** Se cumple: la latencia apenas cambia respecto a E0 por
-   los buzones. El nodo caído no cuesta tiempo, porque su llamada falla al
-   momento, sin esperar el plazo.
-3. **Dos nodos caídos.** Se cumple. Los envíos vuelven en cola en unos
-   milisegundos, porque solo se guardan en la cola local: el primero ocupa el
-   turno y los demás esperan detrás. El primero falla varias veces, con
-   esperas crecientes. Cuando vuelve el nodo, el siguiente reintento lo
-   acepta, y los demás salen en la misma vuelta. El retraso tras la vuelta del
-   nodo no depende de este, sino de la espera en curso del primer mensaje,
-   que crece con cada intento fallido.
+Dos efectos que no estaban en la predicción:
 
-Dos observaciones que no estaban en la predicción:
-
-- **La renovación de la presencia no tiene espera exponencial.** Con dos
-  nodos caídos, el emisor intenta renovar su presencia en cada vuelta del
-  bucle, sin quórum. No rompe nada, pero es tráfico inútil contra el nodo que
-  queda. Si la caída hubiera durado más de unos 20 s, el emisor habría
-  aparecido como desconectado.
+- **La presencia se renueva sin espera exponencial.** Sin quórum, el emisor lo
+  intenta en cada vuelta de su bucle: 15 veces en 3,1 s. No rompe nada, pero es
+  tráfico inútil contra el nodo que queda. Con una caída de más de unos 20 s,
+  el emisor aparecería como desconectado.
 - **La recogida va por rondas de 100.** Al conectarse, el receptor recoge 100
-  mensajes y los 50 restantes en la siguiente ronda, 10 s después.
+  mensajes y los 50 restantes en la ronda siguiente, 10 s después.
 
-Ray aporta una sola cosa: el reinicio del proceso del nodo, con su nombre y sus
-datos. Que no se pierda nada, ni con uno ni con dos nodos caídos, se debe a
-mecanismos propios: el quórum, la cola duradera con reintentos, el orden por
-conversación y la deduplicación.
+Como se predijo, Ray aporta solo el reinicio del proceso del nodo, con su
+nombre y sus datos. Que no se pierda nada se debe a mecanismos propios: el
+quórum, la cola duradera con reintentos, el orden por conversación y la
+deduplicación.
 
 ## Incertidumbre restante
 
@@ -89,8 +80,6 @@ conversación y la deduplicación.
 - **El retraso tras la vuelta de un nodo depende del momento** en que vuelve
   respecto a la espera exponencial. Para acotarlo habría que repetir la fase 3
   con distintas duraciones de la caída.
-- **Solo se probaron caídas de procesos**, no particiones de red, en las que
-  un nodo sigue vivo pero no responde. En ese caso las llamadas agotarían el
-  plazo de 2 s en lugar de fallar al momento.
-- **Con los registros a nivel INFO** no se distingue qué operación del bucle
-  (*ping* o recogida) retuvo el envío más lento.
+- **Solo se probaron caídas de procesos**, no particiones de red, en las que un
+  nodo sigue vivo pero no responde. En ese caso las llamadas agotarían el plazo
+  de 2 s en lugar de fallar al momento.

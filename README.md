@@ -100,7 +100,7 @@ docs/             technical documentation
 ## Requirements
 
 - **Python 3.10, 3.11 or 3.12**
-- **Linux or macOS** (Ray on Windows works best through WSL)
+- **Linux or macOS** (on Windows, Ray works best through WSL)
 - About 2 GB of free RAM: Ray starts several processes
 
 ## Installation
@@ -110,107 +110,82 @@ git clone https://github.com/Bazan49/Distributed-Systems-Project.git
 cd Distributed-Systems-Project
 
 python3 -m venv .venv
-source .venv/bin/activate          # every new terminal needs this line
+source .venv/bin/activate          # run it in every new terminal
 
-pip install -e ".[dev]"            # the app (Ray, PyNaCl) and the dev tools
+pip install -e ".[dev]"            # the application and the development tools
 ```
 
-## Running the system, step by step
+## Running it
 
-Use one terminal for the service nodes and one more per user, all in the
-project folder and with `source .venv/bin/activate` run first.
+Use one terminal for the service nodes and one per user, all in the project
+folder and with the virtual environment active.
 
-### 1. Start the service nodes (terminal 1)
+**1. Start the service nodes** (terminal 1):
 
 ```bash
 python -m source.composition.launcher
 ```
 
-Wait for `READY`. The launcher starts Ray on this machine and the 3 service
-nodes described in [config/cluster.json](config/cluster.json), the default
-configuration.
-Leave it running: it is the infrastructure (mailboxes and directory).
+Wait for `READY` and leave it running. It starts Ray on this machine and the 3
+nodes listed in [config/cluster.json](config/cluster.json).
 
-### 2. Open one interface per user (terminals 2, 3…)
+**2. Open one interface per user** (terminals 2, 3…):
 
 ```bash
 python -m source.composition.cli --device alice
+python -m source.composition.cli --device bob      # in another terminal
 ```
 
-```bash
-python -m source.composition.cli --device bob
-```
+Any name works (lowercase letters, digits, `-` and `_`), and nobody has to be
+declared first. Each name is a device with its own account, stored in
+`data/cluster/devices/<name>.db`. Closing the interface takes the user offline,
+and opening it again with the same name returns to the same account.
 
-Any name works (lowercase letters, digits, `-` and `_`), and there can be as
-many users as terminals: nobody has to be declared beforehand. Each command
-joins the running cluster and turns on that **device**, whose account and
-history are stored in `data/cluster/devices/<name>.db`. Closing the interface turns the
-device off: the user goes offline, and their messages wait in the mailboxes.
-Opening it again with the same name logs back into the same account.
+**3. Stop everything:** close the interfaces (`0. Salir`, the interface is in Spanish) and press `Ctrl+C` in
+the launcher. The data stays in `data/`, so the next launch starts where you
+left off.
 
-### 3. (Optional) Follow the logs live (another terminal)
+### Configuration
 
-```bash
-tail -f logs/*.jsonl | python -m tools.logview
-```
-
-### 4. Stop everything
-
-Close the interfaces (`0. Salir`), then press `Ctrl+C` in the launcher: it
-stops the nodes and Ray. Accounts, contacts, histories and pending messages
-stay in `data/`. Launch again and everything is as you left it.
-
-### The configuration file
-
-```json
-{
-  "namespace": "mensajeria",
-  "data_dir": "../data/cluster",
-  "nodes": ["node-1", "node-2", "node-3"],
-  "seeds": ["node-1", "node-2"],
-  "clients": []
-}
-```
+The launcher and the interface read the same file,
+[config/cluster.json](config/cluster.json):
 
 | Key | Meaning |
 |---|---|
-| `nodes` | Service nodes to start. Three is the minimum for the 2-of-3 quorum: any one of them can fail |
-| `seeds` | The nodes clients are told about. A client asks any live seed for the full list of nodes |
-| `namespace` | Ray namespace where every actor is looked up by name. Launcher and interfaces must use the same one |
-| `data_dir` | Folder of the nodes' databases, relative to the configuration file (here `data/cluster/`) |
-| `clients` | Devices to start **together with the nodes**, for scripted experiments (e.g. `[{"id": "alice"}]`). They keep running when their interface closes, like a phone with its screen off, and keep their data in the same place as any other device, so a name is always the same account For normal use leave it empty and start devices from the interface |
-| `ray_address` | Optional. Without it the launcher uses the Ray cluster already running on this machine, or starts one. Give an address to join a cluster on another machine |
+| `nodes` | Service nodes to start (at least 3, for the 2-of-3 quorum) |
+| `seeds` | Nodes a client asks for the full list of nodes |
+| `namespace` | Ray namespace where actors are looked up |
+| `data_dir` | Data folder, relative to the configuration file |
+| `clients` | Devices started together with the nodes, for scripted tests. Leave it empty for normal use |
+| `ray_address` | Optional: the address of a Ray cluster on another machine |
 
-The interface reads **the same file**, so both always agree on the namespace,
-the nodes and where each device keeps its data. To try other settings, copy it
-to `config/cluster.local.json` (ignored by git) and give it to both:
-`python -m source.composition.launcher config/cluster.local.json` and
-`python -m source.composition.cli --device alice --config config/cluster.local.json`.
+To try other values, copy it to `config/cluster.local.json` (ignored by git)
+and pass it to both: to the launcher as an argument and to the interface with
+`--config`.
 
 ## Tests and quality checks
 
 ```bash
-pytest                       # whole suite: about 1,700 tests, Ray ones included (~2.5 min)
-pytest -m "not integration"  # without Ray: seconds
-ruff check . && ruff format --check .   # lint and format
-mypy .                       # strict typing
-lint-imports                 # architecture rules (layers, no I/O in the domain)
+pytest                       # everything, including the tests on Ray (~2.5 min)
+pytest -m "not integration"  # without Ray: a few seconds
+ruff check . && ruff format --check .
+mypy .
+lint-imports                 # architecture rules
+pre-commit install           # once: run the checks before every commit
 ```
 
-The same checks run on every push in GitHub Actions, on Python 3.10, 3.11 and
-3.12. Coverage must stay at 90 % or more.
-
-```bash
-pre-commit install           # once: runs the checks before every commit
-```
+GitHub Actions runs the same checks on every push.
 
 ## Logs
 
-Every process writes structured events, one JSON object per line, to
-`logs/<process>.jsonl`: `node-1.jsonl`, `client-alice.jsonl`… Message texts,
-passwords, keys and aliases are never written. To follow one message through
-every process:
+Each process writes one JSON event per line to `logs/<process>.jsonl`. To
+follow them live, or to follow one message across every process:
 
 ```bash
+tail -f logs/*.jsonl | python -m tools.logview
 python -m tools.logview logs/*.jsonl --msg <message id or a prefix>
 ```
+
+## AI use
+
+The use of AI tools in this project is declared in [ai_use.yml](ai_use.yml).

@@ -22,8 +22,9 @@ dispositivo es un actor de Ray, es decir, un proceso propio.
 \toprule
 Nodos de servicio & 3, con buzones replicados en 3 nodos y quórum de escritura 2 \\
 Dispositivos      & Un actor por dispositivo; su bucle de trabajo corre cada 200~ms \\
-Máquina           & Una sola máquina de 12 CPU; Ray 2.59 y Python 3.10 \\
-Código            & Commit \code{8e8c03e}, sin cambios locales (\code{dirty: false}) \\
+Máquina           & La misma para todos: una sola máquina de 12 CPU; Python 3.10 \\
+Código            & E0 y E1: commit \code{8e8c03e}; E2: commit \code{de5775b}.
+                    Todos con Ray 2.59 y sin cambios locales (\code{dirty: false}) \\
 Semilla           & 7 \\
 \bottomrule
 \end{tabularx}
@@ -226,13 +227,9 @@ ejecuciones es la tendencia.
 % =====================================================================
 \subsection{E2 · Caída de nodos de servicio}
 \label{sec:exp-nodos}
-% Todas las cifras de esta subsección salen de e2_datos.tex, que genera
-% `python -m experiments.e2_report` a partir de la última ejecución de E2.
-\input{sections/e2_datos}
 
 Este experimento cambia una sola cosa respecto a E0: \textbf{fallan los nodos
-de servicio}. Usa la misma configuración (3 nodos, semilla 7, ciclo de
-200~ms), y el cliente 2 está desconectado todo el tiempo, así que todos los
+de servicio}. Usa la misma configuración, y el cliente 2 está desconectado todo el tiempo, así que todos los
 envíos van por los buzones.
 
 \paragraph{Predicción.} Con un nodo caído, el quórum de 2 de 3 sigue
@@ -245,16 +242,16 @@ detrás. Cuando vuelve un nodo, la cola se vacía en el siguiente reintento,
 como mucho unos segundos después. Al conectarse, el cliente 2 recibe todo, sin
 duplicados y en orden.
 
-\paragraph{Procedimiento.} El cliente 1 envía \EdosMensajes{} mensajes al
+\paragraph{Procedimiento.} El cliente 1 envía 50 mensajes al
 cliente 2, uno tras otro, en cada una de tres fases:
 
 \begin{enumerate}[leftmargin=1.6em]
-  \item \textbf{Reinicio por Ray}: tras los \EdosEnviadosAntes{} primeros envíos
+  \item \textbf{Reinicio por Ray}: tras los 12 primeros envíos
         de la ráfaga, el proceso del nodo 1 muere (\code{crash\_node}) y Ray
         lo reinicia solo.
   \item \textbf{Un nodo caído}: el nodo 2 muere y se queda caído
         (\code{kill\_node}).
-  \item \textbf{Dos nodos caídos}: además muere el nodo 3. Tras \EdosCaidaS~s,
+  \item \textbf{Dos nodos caídos}: además muere el nodo 3. Tras 10~s,
         el nodo 3 vuelve con sus datos (\code{restart\_node}) y se mide cuándo
         se acepta cada mensaje. Después vuelve el nodo 2.
 \end{enumerate}
@@ -270,42 +267,42 @@ Por último, el cliente 2 se conecta.
 \toprule
 \textbf{Fase} & \textbf{p50} & \textbf{p95} & \textbf{Máximo} & \textbf{Estado al volver} \\
 \midrule
-E0, por los buzones & \EceroPcincuenta{} ms & \EceroPnoventaycinco{} ms & \EceroMax{} ms & 50 \estado{aceptado} \\
-Reinicio por Ray    & \EdosCrashPcincuenta{} ms & \EdosCrashPnoventaycinco{} ms & \EdosCrashMax{} ms & \EdosCrashAceptados{} \estado{aceptado} \\
-Un nodo caído       & \EdosUnoPcincuenta{} ms & \EdosUnoPnoventaycinco{} ms & \EdosUnoMax{} ms & \EdosUnoAceptados{} \estado{aceptado} \\
-Dos nodos caídos    & \EdosDosPcincuenta{} ms & \EdosDosPnoventaycinco{} ms & \EdosDosMax{} ms & \EdosDosEnCola{} \estado{en cola} \\
+E0, por los buzones & 16,8 ms & 19,0 ms & 21,1 ms & 50 \estado{aceptado} \\
+Reinicio por Ray    & 16,4 ms & 23,1 ms & 1049,9 ms & 50 \estado{aceptado} \\
+Un nodo caído       & 15,5 ms & 18,5 ms & 20,1 ms & 50 \estado{aceptado} \\
+Dos nodos caídos    & 6,5 ms & 10,2 ms & 20,1 ms & 50 \estado{en cola} \\
 \bottomrule
 \end{tabular}
 \end{center}
 
 En la fase de reinicio, el proceso nuevo del nodo 1 responde
-\EdosRecuperacionS~s después de morir el anterior. La gráfica muestra la
+1,22~s después de morir el anterior. La gráfica muestra la
 latencia de cada envío de esa fase, en escala logarítmica. El más lento, el
-que sale justo después de la caída, tarda \EdosLentoS~s.
+que sale justo después de la caída, tarda 1,05~s.
 
 \begin{center}
 \begin{tikzpicture}
 \begin{axis}[
   width=0.92\linewidth, height=5cm, ymode=log,
   xlabel={\small Envío de la fase de reinicio}, ylabel={\small ms},
-  xmin=-1, xmax=\EdosMensajes, ymin=10, ymax=\EdosYmax, grid=major,
+  xmin=-1, xmax=50, ymin=10, ymax=2624, grid=major,
   grid style={gris!25}, tick label style={font=\footnotesize},
   legend style={font=\scriptsize, at={(0.98,0.97)}, anchor=north east, draw=none},
   legend cell align=left]
-  \EdosGrafica
-  \addplot[gris, dashed, thick] coordinates {(-1,\EceroLinea) (\EdosMensajes,\EceroLinea)};
-  \addplot[aviso, thick] coordinates {(\EdosLineaCaida,10) (\EdosLineaCaida,\EdosYmax)};
+  \addplot[acento, only marks, mark=*, mark size=1.4pt] coordinates {(0,19.65) (1,22.07) (2,21.46) (3,21.11) (4,13.66) (5,11.57) (6,14.89) (7,16.92) (8,11.31) (9,15.92) (10,16.33) (11,15.71) (12,1049.9) (13,23.21) (14,22.43) (15,19.9) (16,20.85) (17,19.21) (18,20.1) (19,22.56) (20,20.2) (21,18.75) (22,23.11) (23,16.72) (24,16.07) (25,11.7) (26,19.02) (27,16.44) (28,17.61) (29,15.25) (30,15.46) (31,15.92) (32,16.95) (33,14.67) (34,15.41) (35,14.99) (36,16.67) (37,14.56) (38,17.07) (39,14.41) (40,16.4) (41,15.72) (42,15.15) (43,15.34) (44,15.01) (45,17.05) (46,15.88) (47,17.97) (48,15.14) (49,14.86)};
+  \addplot[gris, dashed, thick] coordinates {(-1,16.8) (50,16.8)};
+  \addplot[aviso, thick] coordinates {(11.5,10) (11.5,2624)};
   \legend{Envío, p50 de E0, Muere el nodo 1}
 \end{axis}
 \end{tikzpicture}
 \end{center}
 
-Con dos nodos caídos, los \EdosColaAlVolver{} mensajes seguían en cola cuando
-volvió el nodo 3. El primero había fallado \EdosIntentosFallidos{} veces, con
-esperas de \EdosEsperas~s. Se aceptó \EdosPrimeroTrasVolverS~s después de que
-el nodo volviera, y la cola quedó vacía a los \EdosVaciadaS~s. Al conectarse,
-el cliente 2 recibe \EdosRecibidos{} de los \EdosEsperados{} mensajes,
-\EdosSinDuplicados{} y \EdosEnOrden, y el cliente 1 acaba viendo \EdosEntregados{} como \estado{entregado} (\okok).
+Con dos nodos caídos, los 50 mensajes seguían en cola cuando
+volvió el nodo 3. El primero había fallado 4 veces, con
+esperas de 0,9, 1,2, 3,2 y 6,8~s. Se aceptó 2,22~s después de que
+el nodo volviera, y la cola quedó vacía a los 2,6~s. Al conectarse,
+el cliente 2 recibe 150 de los 150 mensajes,
+sin duplicados y en orden, y el cliente 1 acaba viendo 150 como \estado{entregado} (\okok).
 
 \needspace{14\baselineskip}
 La traza sigue al primer mensaje de la fase con dos nodos caídos, el que
@@ -317,7 +314,20 @@ encabeza la cola. Las horas son segundos dentro del minuto:
 \toprule
 \textbf{Hora} & \textbf{Proceso} & \textbf{Evento} \\
 \midrule
-\EdosTraza
+17.552 & experimento & muere el nodo 3 (\code{kill\_node}); el nodo 2 ya estaba caído \\
+17.558 & cliente 1 & \code{message.queued}: el mensaje entra en la cola de salida \\
+17.569 & cliente 1 & \code{quorum.write\_failed}: intento 1, solo confirma el nodo 1; reintento en 0,9~s \\
+18.644 & cliente 1 & \code{quorum.write\_failed}: intento 2, solo confirma el nodo 1; reintento en 1,2~s \\
+19.924 & cliente 1 & \code{quorum.write\_failed}: intento 3, solo confirma el nodo 1; reintento en 3,2~s \\
+23.279 & cliente 1 & \code{quorum.write\_failed}: intento 4, solo confirma el nodo 1; reintento en 6,8~s \\
+24.748 & cliente 1 & \code{presence.renew\_failed} (24.748--27.847): 15 renovaciones de la presencia sin quórum \\
+27.909 & experimento & el nodo 3 vuelve a arrancar (\code{restart\_node}) \\
+28.023 & nodo 3 & \code{actor.started}: el proceso nuevo reabre sus bases de datos \\
+30.243 & cliente 1 & \code{delivery.mailbox\_accepted}: intento 5, dos nodos lo guardan \\
+30.587 & cliente 1 & \code{delivery.mailbox\_accepted}: el último de los 50, en la misma vuelta \\
+30.916 & cliente 2 & \code{session.started}: se conecta \\
+40.962 & cliente 2 & \code{receive.stored}: lo recoge y lo guarda \\
+41.119 & cliente 1 & \code{receipt.applied}: el acuse lo marca entregado \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -331,15 +341,19 @@ milisegundos, y la cola duradera los reintenta sin perder el orden. Hay tres
 diferencias con lo previsto:
 
 \begin{itemize}[leftmargin=1.4em]
-  \item \textbf{El reinicio sí se nota, en un envío}, que tarda \EdosLentoS~s.
-        No es Ray: en una prueba aislada, \code{ray.wait} devuelve las dos
-        respuestas de los nodos vivos en milisegundos aunque el tercero se
-        esté reiniciando. Lo retiene el propio cliente. Una operación de su
-        bucle que espera a \emph{todos} los nodos (el \emph{ping} de
-        membresía o la recogida) se queda esperando al nodo que se reinicia,
-        y el envío espera detrás de ella porque el cliente atiende todo con
-        un único candado. En la traza, el mensaje se acepta en su primer
-        intento, justo después de que el cliente registra el fallo del nodo.
+  \item \textbf{El reinicio sí se nota, en un envío}, que tarda 1,05~s. Lo
+        retiene el propio envío. Antes de depositar el mensaje, el cliente
+        consulta a los nodos si el receptor está conectado, y esa consulta
+        espera la respuesta de los tres. Los nodos 2 y 3 responden en
+        milisegundos, pero la llamada al nodo 1, que acaba de morir, no falla
+        hasta que Ray detecta su muerte. En la traza, el mensaje entra en la
+        cola 3~ms después de morir el nodo (15.083), el cliente marca el
+        nodo 1 como sospechoso un segundo más tarde (16.110) y el mensaje se
+        acepta 16~ms después, en su primer intento. El depósito no tiene este
+        problema porque se conforma con dos respuestas. La consulta podría
+        seguir en cuanto llega un registro vigente o en cuanto dos nodos
+        responden que no lo tienen: si se equivoca, el mensaje solo cambia
+        de vía.
   \item \textbf{El tiempo hasta vaciar la cola no depende del nodo, sino de la
         espera en curso.} Cuando el nodo vuelve, nadie avisa al cliente 1: la
         cola se vacía en el siguiente reintento del primer mensaje. Ese
@@ -347,7 +361,7 @@ diferencias con lo previsto:
         intento fallido.
   \item \textbf{La presencia se renueva sin espera exponencial.} Mientras no
         hay quórum, el cliente 1 lo intenta en cada vuelta de su bucle:
-        \EdosPresenciaFallos{} veces en \EdosPresenciaS~s. No rompe nada, pero
+        15 veces en 3,1~s. No rompe nada, pero
         es tráfico inútil contra el nodo que queda.
 \end{itemize}
 
@@ -361,8 +375,7 @@ vuelve el nodo respecto a la espera exponencial, así que habría que repetir la
 fase con distintas duraciones de la caída para acotarlo. Solo se probaron
 caídas de procesos. En una partición de red el nodo sigue vivo pero no
 responde, y las llamadas agotarían el plazo de 2~s en lugar de fallar al
-momento. Con los registros a nivel INFO no se distingue qué operación del
-bucle retuvo el envío más lento.
+momento.
 \end{limite}
 
 % =====================================================================
@@ -384,12 +397,13 @@ bucle retuvo el envío más lento.
         deduplicación, orden por conversación y acuses), no Ray.
   \item \textbf{Ante una caída, Ray reinicia y el código propio garantiza.}
         La semántica de fallo observada es la de \emph{caída de proceso}:
-        una llamada a un nodo muerto falla al momento, y una que estaba en
-        curso al morir no se repite. Ray aporta solo el reinicio del nodo con
-        su nombre, en \EdosRecuperacionS~s, y reabre los mismos archivos. Que no se pierda
+        una llamada a un nodo que ya se sabe caído falla al momento; una que
+        estaba en curso al morir falla cuando Ray detecta la muerte, y no se
+        repite. Ray aporta solo el reinicio del nodo con
+        su nombre, en 1,22~s, y reabre los mismos archivos. Que no se pierda
         ningún mensaje, con uno o con dos nodos caídos, lo garantizan el
         quórum de 2 de 3 y la cola de reintentos del cliente (E2). El único
-        efecto visible del reinicio vino del cliente, no de Ray: una operación
-        que espera a todos los nodos retiene, por el candado del cliente, a
-        los envíos que vienen detrás.
+        efecto visible del reinicio vino del cliente, no de Ray: la consulta
+        de la presencia del receptor espera a todos los nodos, y retuvo un
+        envío hasta que Ray detectó la muerte del nodo.
 \end{itemize}
