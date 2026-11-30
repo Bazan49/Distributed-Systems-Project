@@ -13,7 +13,7 @@ través del **buzón de entrada** del receptor: un actor de Ray registrado con e
 nombre `client-<user_id>`, que solo existe mientras el usuario está conectado.
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'background': '#1e1e1e', 'fontSize': '15px', 'primaryColor': '#263238', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#eceff1', 'lineColor': '#e0e0e0', 'textColor': '#ffffff', 'actorBkg': '#263238', 'actorBorder': '#eceff1', 'actorTextColor': '#ffffff', 'actorLineColor': '#b0bec5', 'signalColor': '#e0e0e0', 'signalTextColor': '#ffffff', 'labelBoxBkgColor': '#37474f', 'labelBoxBorderColor': '#eceff1', 'labelTextColor': '#ffffff', 'loopTextColor': '#ffffff', 'noteBkgColor': '#6a1b9a', 'noteBorderColor': '#e1bee7', 'noteTextColor': '#ffffff', 'activationBkgColor': '#455a64', 'activationBorderColor': '#eceff1', 'sequenceNumberColor': '#111111'}}}%%
+%%{init: {'theme': 'base', 'themeCSS': 'g:first-child:not(g g) rect { stroke: #1e1e1e !important; stroke-width: 8000px !important; paint-order: stroke; }', 'themeVariables': {'background': '#1e1e1e', 'fontSize': '18px', 'primaryColor': '#263238', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#eceff1', 'lineColor': '#e0e0e0', 'textColor': '#ffffff', 'actorBkg': '#263238', 'actorBorder': '#eceff1', 'actorTextColor': '#ffffff', 'actorLineColor': '#b0bec5', 'signalColor': '#e0e0e0', 'signalTextColor': '#ffffff', 'labelBoxBkgColor': '#37474f', 'labelBoxBorderColor': '#eceff1', 'labelTextColor': '#ffffff', 'loopTextColor': '#ffffff', 'noteBkgColor': '#6a1b9a', 'noteBorderColor': '#e1bee7', 'noteTextColor': '#ffffff', 'activationBkgColor': '#455a64', 'activationBorderColor': '#eceff1', 'sequenceNumberColor': '#111111'}, 'sequence': {'actorFontSize': 18, 'messageFontSize': 18, 'noteFontSize': 17}}}%%
 sequenceDiagram
     autonumber
     box rgb(21,101,192) Proceso del cliente 1 · actor del dispositivo
@@ -59,7 +59,7 @@ sequenceDiagram
     H1-->>UI: mensaje con estado entregado (✓✓)
     alt no hay Inbox, o no hay veredicto en 1,5 s
         T1-->>D: UNREACHABLE, nunca una excepción
-        Note over D: no cuenta como intento fallido:<br/>pasa a los buzones ([flujo 6](06_envio_diferido.md))
+        Note over D: no cuenta como intento fallido:<br/>pasa a los buzones (flujo 6)
     end
 ```
 

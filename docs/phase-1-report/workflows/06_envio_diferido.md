@@ -10,8 +10,12 @@
 El cliente 2 está desconectado: no tiene buzón de entrada. El mensaje se
 deposita en sus **3 nodos** y queda aceptado con **2 confirmaciones**.
 
+En el caso normal su presencia ya caducó y el envío directo ni se intenta. Los
+primeros pasos del diagrama solo ocurren si cerró la sesión hace menos de
+30 s: al salir no retira su presencia, que caduca sola.
+
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'background': '#1e1e1e', 'fontSize': '15px', 'primaryColor': '#263238', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#eceff1', 'lineColor': '#e0e0e0', 'textColor': '#ffffff', 'actorBkg': '#263238', 'actorBorder': '#eceff1', 'actorTextColor': '#ffffff', 'actorLineColor': '#b0bec5', 'signalColor': '#e0e0e0', 'signalTextColor': '#ffffff', 'labelBoxBkgColor': '#37474f', 'labelBoxBorderColor': '#eceff1', 'labelTextColor': '#ffffff', 'loopTextColor': '#ffffff', 'noteBkgColor': '#6a1b9a', 'noteBorderColor': '#e1bee7', 'noteTextColor': '#ffffff', 'activationBkgColor': '#455a64', 'activationBorderColor': '#eceff1', 'sequenceNumberColor': '#111111'}}}%%
+%%{init: {'theme': 'base', 'themeCSS': 'g:first-child:not(g g) rect { stroke: #1e1e1e !important; stroke-width: 8000px !important; paint-order: stroke; }', 'themeVariables': {'background': '#1e1e1e', 'fontSize': '18px', 'primaryColor': '#263238', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#eceff1', 'lineColor': '#e0e0e0', 'textColor': '#ffffff', 'actorBkg': '#263238', 'actorBorder': '#eceff1', 'actorTextColor': '#ffffff', 'actorLineColor': '#b0bec5', 'signalColor': '#e0e0e0', 'signalTextColor': '#ffffff', 'labelBoxBkgColor': '#37474f', 'labelBoxBorderColor': '#eceff1', 'labelTextColor': '#ffffff', 'loopTextColor': '#ffffff', 'noteBkgColor': '#6a1b9a', 'noteBorderColor': '#e1bee7', 'noteTextColor': '#ffffff', 'activationBkgColor': '#455a64', 'activationBorderColor': '#eceff1', 'sequenceNumberColor': '#111111'}, 'sequence': {'actorFontSize': 18, 'messageFontSize': 18, 'noteFontSize': 17}}}%%
 sequenceDiagram
     autonumber
     box rgb(21,101,192) Proceso del cliente 1
@@ -32,7 +36,8 @@ sequenceDiagram
         participant NC as service-node-C
     end
 
-    D->>T1: send_direct (si la presencia dice conectado)
+    Note over D,GCS: Normalmente la presencia ya dice desconectado y los pasos<br/>1 a 4 no ocurren. Solo pasan si sigue vigente: al cerrar<br/>sesión no se retira, caduca sola en 30 s
+    D->>T1: send_direct, solo si la presencia sigue vigente
     T1->>GCS: get_actor("client-id del cliente 2")
     GCS-->>T1: no existe (desconectado)
     T1-->>D: UNREACHABLE

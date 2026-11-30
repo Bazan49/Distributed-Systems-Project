@@ -11,7 +11,7 @@
 Ray distingue dos formas de morir. `composition/faults.py` reproduce las dos.
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'background': '#1e1e1e', 'fontSize': '15px', 'primaryColor': '#263238', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#eceff1', 'lineColor': '#e0e0e0', 'textColor': '#ffffff', 'actorBkg': '#263238', 'actorBorder': '#eceff1', 'actorTextColor': '#ffffff', 'actorLineColor': '#b0bec5', 'signalColor': '#e0e0e0', 'signalTextColor': '#ffffff', 'labelBoxBkgColor': '#37474f', 'labelBoxBorderColor': '#eceff1', 'labelTextColor': '#ffffff', 'loopTextColor': '#ffffff', 'noteBkgColor': '#6a1b9a', 'noteBorderColor': '#e1bee7', 'noteTextColor': '#ffffff', 'activationBkgColor': '#455a64', 'activationBorderColor': '#eceff1', 'sequenceNumberColor': '#111111'}}}%%
+%%{init: {'theme': 'base', 'themeCSS': 'g:first-child:not(g g) rect { stroke: #1e1e1e !important; stroke-width: 8000px !important; paint-order: stroke; }', 'themeVariables': {'background': '#1e1e1e', 'fontSize': '18px', 'primaryColor': '#263238', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#eceff1', 'lineColor': '#e0e0e0', 'textColor': '#ffffff', 'actorBkg': '#263238', 'actorBorder': '#eceff1', 'actorTextColor': '#ffffff', 'actorLineColor': '#b0bec5', 'signalColor': '#e0e0e0', 'signalTextColor': '#ffffff', 'labelBoxBkgColor': '#37474f', 'labelBoxBorderColor': '#eceff1', 'labelTextColor': '#ffffff', 'loopTextColor': '#ffffff', 'noteBkgColor': '#6a1b9a', 'noteBorderColor': '#e1bee7', 'noteTextColor': '#ffffff', 'activationBkgColor': '#455a64', 'activationBorderColor': '#eceff1', 'sequenceNumberColor': '#111111'}, 'sequence': {'actorFontSize': 18, 'messageFontSize': 18, 'noteFontSize': 17}}}%%
 sequenceDiagram
     autonumber
     box rgb(21,101,192) Proceso de un cliente
@@ -29,8 +29,8 @@ sequenceDiagram
 
     rect rgba(255,214,0,0.22)
     Note over Q,DB: A. El proceso muere y Ray lo reinicia solo (max_restarts=-1)
-    GCS->>P1: el proceso muere (crash o ray.kill con no_restart=False)
     G->>P1: llamada en curso
+    GCS->>P1: el proceso muere (crash o ray.kill con no_restart=False)
     P1--xG: RayActorError. Con max_task_retries=0 no se repite
     Note over G,P1: la llamada en curso no falla al morir el proceso,<br/>sino cuando Ray detecta la muerte (en E2, ~1 s después)
     G-->>Q: NodeReply(ok=False, "node down")

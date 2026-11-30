@@ -75,6 +75,11 @@ adapters, so the rest of the code does not change.
 - When the receiver is online the message goes **directly**. Otherwise it is
   deposited in the receiver's mailboxes and collected when they connect.
 
+Step-by-step sequence diagrams of each operation (node discovery, node crash
+and restart, presence, contact lookup, direct and deferred sending, mailbox
+collection and receipts), with the Ray components each one depends on, are in
+[`docs/phase-1-report/workflows/`](docs/phase-1-report/workflows/README.md).
+
 The code follows a **hexagonal architecture**: the domain and the use cases
 know nothing about Ray, SQLite or PyNaCl. These are adapters behind ports, and
 an automatic check (import-linter) enforces it.
