@@ -1,8 +1,56 @@
 \section{Puerta de salida de la Fase 1}
 \label{sec:salida}
 
-\pendiente{Respuestas breves a las preguntas de la puerta de salida: qué
-problema resuelve la aplicación; qué comportamiento externo debe sobrevivir
-(remite a la sección~\ref{sec:contrato}); qué viene de nuestro código y qué de
-Ray (remite a la sección~\ref{sec:dependencias}); y qué semántica de fallos se
-observó (remite a la sección~\ref{sec:experimento}).}
+Antes de retirar Ray, la Fase~1 se cierra respondiendo cinco preguntas. Cada
+respuesta remite a la sección donde está el detalle.
+
+\paragraph{¿Qué problema resuelve la aplicación?} Permite que dos personas se
+escriban uno a uno, aunque alguna esté desconectada, sin un servidor central
+que guarde las cuentas o las conversaciones y sin que nadie más pueda leer ni
+falsificar los mensajes. Los requerimientos están en la
+sección~\ref{sec:prototipo}.
+
+\paragraph{¿Qué comportamiento externo debe sobrevivir al rediseño?} El
+contrato de la sección~\ref{sec:contrato}: las operaciones, los estados de un
+mensaje enviado y las ocho garantías. No forman parte de él los procesos, los
+nombres en Ray, las latencias concretas ni el número de nodos, mientras se
+mantengan las garantías. Las limitaciones de la
+sección~\ref{sec:limitaciones} no se conservan: son lo que la Fase~2 debe
+superar.
+
+\paragraph{¿Qué comportamiento viene de nuestro código?} Todo lo que define el
+comportamiento: la seguridad de extremo a extremo, la cola de salida con
+reintentos y acuses de recibo, la réplica con quórum de 2 de 3, el orden y la
+deduplicación, y la persistencia. El mapa de dependencias
+(sección~\ref{sec:dependencias}) lo detalla problema a problema.
+
+\paragraph{¿Qué comportamiento viene de Ray?} Solo infraestructura: alojar los
+procesos como actores, encontrarlos por nombre, llamarlos con un plazo,
+reiniciar los nodos y fijar cada nodo a su disco. Los reintentos automáticos de
+llamadas y el reinicio de los dispositivos están desactivados a propósito.
+Ninguna garantía depende de Ray, así que en la Fase~2 basta con reemplazar esas piezas.
+
+\paragraph{¿Qué semántica de fallo se observó, en vez de asumirla?} Se midió en
+los experimentos de la sección~\ref{sec:experimento}:
+
+\begin{itemize}[leftmargin=1.4em]
+  \item una llamada a un nodo caído falla al momento, sin agotar el plazo, y Ray
+        reinicia el nodo en poco más de un segundo con sus datos (E2);
+  \item con un nodo caído no se nota nada; con dos, los envíos esperan
+        \estado{en cola} y salen solos cuando vuelve un nodo, sin perder
+        ninguno (E2);
+  \item la consulta de si el receptor está conectado espera a todos los nodos,
+        así que un envío espera al nodo que acaba de morir hasta que Ray
+        detecta su muerte. Es un efecto de nuestro código, no de Ray (E2);
+  \item sin red real, la vía directa y los buzones tardan lo mismo (E0), y un
+        receptor con cuatro emisores a la vez no se satura (E1).
+\end{itemize}
+
+\begin{idea}
+\textbf{El contrato observable queda congelado} con esta entrega. La
+implementación de la Fase~2 debe superar sin modificar la suite de
+aceptación. Superar una limitación
+sin romper ninguna garantía no cambia el contrato. Si la solución cambia una
+operación, como permitir escribir a quien todavía no es contacto, es un cambio
+del contrato: debe justificarse explícitamente.
+\end{idea}
