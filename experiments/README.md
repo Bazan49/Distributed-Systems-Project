@@ -24,8 +24,7 @@ arranca y detiene su propio clúster:
 ```bash
 python -m experiments.e0_baseline
 python -m experiments.e1_fan_in
-RAY_memory_usage_threshold=0.99 python -m experiments.e2_node_crash
-python -m experiments.e2_report   # las cifras de E2 para el reporte (sections/e2_datos.tex)
+python -m experiments.e2_node_crash
 ```
 
 Opciones comunes: `--nodes` (nodos de servicio), `--seed`, `--tick-ms`

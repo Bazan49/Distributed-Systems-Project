@@ -130,9 +130,9 @@ borrarlos. Los mensajes recogidos aparecen en el \op{historial} como cualquier
 otro.
 
 Un buzón no puede estar abierto a cualquiera. Quien conociera el
-identificador de Bob podría \emph{leer} su cola: no el contenido, que va
+identificador de un usuario podría \emph{leer} su cola: no el contenido, que va
 cifrado, pero sí cuántos mensajes tiene y de quién. Peor aún, podría
-\emph{vaciarla}: una confirmación borra los mensajes, y Bob los perdería sin
+\emph{vaciarla}: una confirmación borra los mensajes, y su dueño los perdería sin
 haberlos visto. Por eso cada recogida y cada confirmación es una
 \textbf{petición firmada} (\code{MailboxRequest}) que demuestra que la envía
 el dueño del buzón:
@@ -324,6 +324,28 @@ remitente recibe el acuse del receptor.
   & Solo el receptor puede afirmar, con su firma, que tiene el mensaje; la
     confirmación de un nodo no sería fiable.
   & Se mantiene: es la semántica correcta. \\
+\midrule
+
+\textsf{\textbf{La caída de un nodo puede retrasar un envío.}}
+Antes de depositar un mensaje, el cliente consulta a los nodos si el receptor
+está conectado y espera la respuesta de los tres. Si uno acaba de morir, su
+llamada no falla hasta que Ray detecta la muerte: en el experimento E2
+(sección~\ref{sec:exp-nodos}), un envío tardó algo más de un segundo. Recoger,
+confirmar y comprobar qué nodos viven también esperan a todos, y se hacen con
+el candado del cliente tomado, así que los envíos esperan detrás. Si un nodo
+deja de responder sin morir, cada una de esas esperas dura el plazo completo
+de 2~s.
+  & Esperar a todos es la forma más simple de no perder ninguna respuesta, y
+    un único candado impide que dos operaciones modifiquen a la vez el
+    estado del cliente. El retraso no afecta a la corrección: ningún mensaje
+    se pierde, se duplica ni se desordena.
+  & Consultar la conexión hasta recibir un registro vigente o dos respuestas
+    sin él; si se equivoca, el mensaje solo cambia de vía. Recoger con dos
+    respuestas, que en el caso normal bastan porque todo mensaje aceptado
+    está en dos de los tres nodos ($2 + 2 > 3$); lo que falte llega en la
+    ronda siguiente. Confirmar a todos los nodos sin esperar su respuesta. Y
+    comprobar qué nodos viven sin tener tomado el candado, porque esa
+    operación sí debe esperar a todos. \\
 
 \end{xltabular}
 

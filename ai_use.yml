@@ -1,0 +1,23 @@
+# The AI worked from the team's instructions in every activity below; the
+# team reviewed, tested and committed every change.
+ai_use:
+  used: true
+
+  tools:
+    - Claude Code
+    - DeepSeek
+
+  activities:
+    - architecture discussion
+    - implementation
+    - debugging
+    - test generation
+    - documentation
+    - explanations of Ray and distributed-systems concepts
+
+  verification:
+    - unit and contract tests with pytest, and integration tests on a real Ray cluster
+    - static checks (ruff, mypy, import-linter for the architecture)
+    - manual testing with the command-line interface on a local Ray cluster
+    - manual review of every change before committing
+    - review between team members
