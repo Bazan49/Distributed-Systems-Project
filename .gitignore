@@ -235,3 +235,5 @@ config/*.local.json
 # Structured logs (JSON Lines)
 logs/
 *.jsonl
+# ...except the traces of the experiments: they are their evidence
+!experiments/results/**/*.jsonl
