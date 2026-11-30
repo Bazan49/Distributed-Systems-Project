@@ -11,7 +11,7 @@ Un cliente nuevo solo conoce las **semillas** de la configuración. El resto lo
 aprende, a través de un nodo, del registro de nombres de Ray.
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'background': '#1e1e1e', 'fontSize': '15px', 'primaryColor': '#263238', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#eceff1', 'lineColor': '#e0e0e0', 'textColor': '#ffffff', 'actorBkg': '#263238', 'actorBorder': '#eceff1', 'actorTextColor': '#ffffff', 'actorLineColor': '#b0bec5', 'signalColor': '#e0e0e0', 'signalTextColor': '#ffffff', 'labelBoxBkgColor': '#37474f', 'labelBoxBorderColor': '#eceff1', 'labelTextColor': '#ffffff', 'loopTextColor': '#ffffff', 'noteBkgColor': '#6a1b9a', 'noteBorderColor': '#e1bee7', 'noteTextColor': '#ffffff', 'activationBkgColor': '#455a64', 'activationBorderColor': '#eceff1', 'sequenceNumberColor': '#111111'}}}%%
+%%{init: {'theme': 'base', 'themeCSS': 'g:first-child:not(g g) rect { stroke: #1e1e1e !important; stroke-width: 8000px !important; paint-order: stroke; }', 'themeVariables': {'background': '#1e1e1e', 'fontSize': '18px', 'primaryColor': '#263238', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#eceff1', 'lineColor': '#e0e0e0', 'textColor': '#ffffff', 'actorBkg': '#263238', 'actorBorder': '#eceff1', 'actorTextColor': '#ffffff', 'actorLineColor': '#b0bec5', 'signalColor': '#e0e0e0', 'signalTextColor': '#ffffff', 'labelBoxBkgColor': '#37474f', 'labelBoxBorderColor': '#eceff1', 'labelTextColor': '#ffffff', 'loopTextColor': '#ffffff', 'noteBkgColor': '#6a1b9a', 'noteBorderColor': '#e1bee7', 'noteTextColor': '#ffffff', 'activationBkgColor': '#455a64', 'activationBorderColor': '#eceff1', 'sequenceNumberColor': '#111111'}, 'sequence': {'useMaxWidth': false,'actorFontSize': 18, 'messageFontSize': 18, 'noteFontSize': 17}}}%%
 sequenceDiagram
     autonumber
     box rgb(29,107,197) Proceso del cliente · actor del dispositivo
@@ -37,10 +37,7 @@ sequenceDiagram
     GCS-->>S1: service-node-1, -2, -3 del namespace
     Note over S1: quita los pares que su membresía<br/>considera DEAD
     S1-->>G: NodeReply ok [node-1, node-2, node-3]
-    Note over G: ray.wait con required=1: basta la primera<br/>respuesta válida. Los nodos solo se AÑADEN,<br/>nunca se quitan, porque la lista decide la ubicación
+    Note over G: ray.wait con required=1: basta la primera<br/>respuesta válida. En la Fase 1 la lista<br/>se aprende solo aquí, al arrancar
     G-->>F: pasarela con los 3 nodos
     Note over F,S2: Si NINGUNA semilla responde: DiscoveryError<br/>y el cliente no arranca, aunque otro nodo esté vivo
 ```
-
-Después, `refresh_nodes` vuelve a preguntar de vez en cuando, a las semillas y
-a todos los nodos conocidos, y añade los nodos nuevos.
