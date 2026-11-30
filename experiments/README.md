@@ -10,6 +10,12 @@ dispositivos, cada uno en su propio proceso.
 | `e0_baseline.py` | F0 Línea base · W1 | Nada | ¿Cuánto tarda un envío por la vía directa y por los buzones? |
 | `e1_fan_in.py` | W3 Punto caliente | Número de emisores hacia un mismo receptor | ¿Cuánta contención hay en un receptor? |
 
+## Experimentos de fallos (nodos de servicio)
+
+| Script | Escenario | Qué cambia respecto a la línea base | Pregunta |
+|---|---|---|---|
+| `e2_node_crash.py` | F1 Caída de nodos · W1 por los buzones | Los nodos de servicio fallan: uno que Ray reinicia, uno caído y dos caídos | ¿Se pierde algo? ¿Cuánto tarda en recuperarse? |
+
 ## Cómo ejecutarlos
 
 Desde la raíz del proyecto, con el entorno virtual activado. Cada script
@@ -18,6 +24,8 @@ arranca y detiene su propio clúster:
 ```bash
 python -m experiments.e0_baseline
 python -m experiments.e1_fan_in
+RAY_memory_usage_threshold=0.99 python -m experiments.e2_node_crash
+python -m experiments.e2_report   # las cifras de E2 para el reporte (sections/e2_datos.tex)
 ```
 
 Opciones comunes: `--nodes` (nodos de servicio), `--seed`, `--tick-ms`

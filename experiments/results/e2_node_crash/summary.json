@@ -1,0 +1,92 @@
+{
+  "crash": {
+    "count": 50.0,
+    "p50_ms": 23.6,
+    "p95_ms": 160.3,
+    "max_ms": 1157.8,
+    "mean_ms": 54.9,
+    "statuses": {
+      "accepted": 50
+    },
+    "ray_recovery_s": 1.231,
+    "sent_before_crash": 10
+  },
+  "one_down": {
+    "count": 50.0,
+    "p50_ms": 18.8,
+    "p95_ms": 20.7,
+    "max_ms": 26.9,
+    "mean_ms": 18.9,
+    "statuses": {
+      "accepted": 50
+    }
+  },
+  "two_down": {
+    "count": 50.0,
+    "p50_ms": 10.4,
+    "p95_ms": 15.0,
+    "max_ms": 24.0,
+    "mean_ms": 10.3,
+    "statuses": {
+      "queued": 50
+    },
+    "queued_when_node_returned": 50,
+    "accepted_after_restart_s": {
+      "first": 0.713,
+      "last": 0.713,
+      "count": 50
+    }
+  },
+  "faults": [
+    {
+      "utc": "2026-11-30T09:44:48.786+00:00",
+      "action": "crash_node",
+      "node": "node-1",
+      "sent_before": 10
+    },
+    {
+      "utc": "2026-11-30T09:44:50.017+00:00",
+      "action": "restarted_by_ray",
+      "node": "node-1",
+      "recovery_s": 1.231
+    },
+    {
+      "utc": "2026-11-30T09:44:51.333+00:00",
+      "action": "kill_node",
+      "node": "node-2"
+    },
+    {
+      "utc": "2026-11-30T09:44:52.283+00:00",
+      "action": "kill_node",
+      "node": "node-3"
+    },
+    {
+      "utc": "2026-11-30T09:45:02.843+00:00",
+      "action": "restart_node",
+      "node": "node-3",
+      "queued_before": 50
+    },
+    {
+      "utc": "2026-11-30T09:45:04.645+00:00",
+      "action": "queue_drained",
+      "node": "node-3",
+      "after_s": 0.763
+    },
+    {
+      "utc": "2026-11-30T09:45:04.645+00:00",
+      "action": "restart_node",
+      "node": "node-2"
+    }
+  ],
+  "delivery": {
+    "expected": 150,
+    "received": 150,
+    "duplicates": 0,
+    "in_order": true,
+    "waited_s": 10.45
+  },
+  "final_statuses": {
+    "delivered": 150
+  },
+  "all_confirmed_after_s": 0.02
+}
