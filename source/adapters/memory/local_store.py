@@ -141,6 +141,10 @@ class MemoryLocalStore:
         """True if this message id was already stored (duplicate check)."""
         return message_id in self._received
 
+    def get_received(self, message_id: MessageId) -> ReceivedMessage | None:
+        """Return one message of the history, or ``None`` if it is not there."""
+        return self._received.get(message_id)
+
     def list_received(
         self, conversation_id: ConversationId, limit: int = 100
     ) -> list[ReceivedMessage]:

@@ -39,10 +39,15 @@ class RemoteClient:
         self._handle = handle
         self._timeout_s = timeout_s
 
-    def _call(self, method: str, *args: Any) -> Any:
+    def _call(self, method: str, *args: Any, extra_wait_s: float = 0.0) -> Any:
+        """Call ``method`` on the actor and wait for its answer.
+
+        ``extra_wait_s`` is added to the usual timeout, for calls that are
+        expected to wait inside the actor.
+        """
         try:
             ref = getattr(self._handle, method).remote(*args)
-            return ray.get(ref, timeout=self._timeout_s)
+            return ray.get(ref, timeout=self._timeout_s + extra_wait_s)
         except RayActorError as exc:  # the actor died, or is being stopped
             raise ClientUnavailableError("the client actor is gone") from exc
         except GetTimeoutError as exc:
@@ -122,11 +127,7 @@ class RemoteClient:
         Ray waits a little longer than the actor, so an idle wait is not
         mistaken for an actor that does not answer.
         """
-        try:
-            ref = self._handle.wait_for_change.remote(after, timeout_s)
-            result: int = ray.get(ref, timeout=timeout_s + self._timeout_s)
-        except RayActorError as exc:
-            raise ClientUnavailableError("the client actor is gone") from exc
-        except GetTimeoutError as exc:
-            raise ClientUnavailableError("the client actor does not answer") from exc
+        result: int = self._call(
+            "wait_for_change", after, timeout_s, extra_wait_s=timeout_s
+        )
         return result

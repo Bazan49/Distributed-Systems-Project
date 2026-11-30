@@ -194,6 +194,18 @@ class LocalStoreContract:
         assert store.has_received(message.message_id) is True
         assert store.list_received(message.conversation_id) == [message]
 
+    def test_a_stored_message_can_be_read_by_its_id(
+        self, store: LocalStorePort
+    ) -> None:
+        """``get_received`` returns the message of the history with that id."""
+        message = make_received()
+        store.save_incoming_message(message)
+        assert store.get_received(message.message_id) == message
+
+    def test_an_unknown_message_id_reads_as_none(self, store: LocalStorePort) -> None:
+        """``get_received`` is None for an id that is not in the history."""
+        assert store.get_received(next_message_id()) is None
+
     def test_an_unknown_message_id_has_not_been_received(
         self, store: LocalStorePort
     ) -> None:

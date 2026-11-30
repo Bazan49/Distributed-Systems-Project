@@ -253,6 +253,21 @@ def test_a_duplicate_costs_no_cryptography(
     assert (crypto.verified, crypto.decrypted) == before
 
 
+def test_a_duplicate_reports_the_sender_and_kind_of_the_stored_copy(
+    service: ReceiveMessagesService, crypto: CountingCrypto
+) -> None:
+    """So a copy from the mailboxes of a text that arrived directly can still
+    be confirmed to its sender, without decrypting it again."""
+    envelope = craft(seq=1)
+    receive(service, envelope)
+    before = (crypto.verified, crypto.decrypted)
+
+    duplicate = receive(service, envelope)
+
+    assert (duplicate.sender, duplicate.kind) == (BOB.user_id, MessageKind.TEXT)
+    assert (crypto.verified, crypto.decrypted) == before
+
+
 def test_a_copy_of_a_buffered_message_is_a_duplicate(
     service: ReceiveMessagesService, store: MemoryLocalStore
 ) -> None:

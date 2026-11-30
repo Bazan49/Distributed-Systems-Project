@@ -79,19 +79,35 @@ def test_one_receipt_per_sender_with_the_ids_of_its_texts(
 
 
 @pytest.mark.parametrize(
-    "status", [ReceiveStatus.DELIVERED, ReceiveStatus.BUFFERED, ReceiveStatus.LATE]
+    "status",
+    [
+        ReceiveStatus.DELIVERED,
+        ReceiveStatus.BUFFERED,
+        ReceiveStatus.LATE,
+        ReceiveStatus.DUPLICATE,
+    ],
 )
-def test_every_text_now_on_the_device_is_confirmed(
+def test_every_text_on_the_device_is_confirmed(
     service: ReceiptsService, status: ReceiveStatus
 ) -> None:
-    """Buffered behind a gap counts: it is durably on the device already."""
+    """Buffered behind a gap counts: it is durably on the device already. A
+    duplicate counts too: the text may have arrived directly while its sender,
+    whose call timed out, left it in the mailboxes, and only this receipt tells
+    the sender it arrived."""
     assert len(service.send_receipts(BOB_SESSION, [arrived(status=status)])) == 1
+
+
+def test_a_duplicate_whose_sender_is_unknown_is_not_confirmed(
+    service: ReceiptsService,
+) -> None:
+    """A copy of a message no longer in the history says nothing of its sender."""
+    duplicate = ReceiveResult(MessageId.new(), ReceiveStatus.DUPLICATE)
+    assert service.send_receipts(BOB_SESSION, [duplicate]) == []
 
 
 @pytest.mark.parametrize(
     "status",
     [
-        ReceiveStatus.DUPLICATE,
         ReceiveStatus.CONFLICT,
         ReceiveStatus.TOO_FAR_AHEAD,
         ReceiveStatus.NOT_FOR_ME,

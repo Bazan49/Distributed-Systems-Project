@@ -1,0 +1,53 @@
+[
+  {
+    "senders": 1,
+    "messages": 30,
+    "wall_s": 0.59,
+    "throughput_msg_s": 50.9,
+    "count": 30.0,
+    "p50_ms": 20.4,
+    "p95_ms": 21.6,
+    "max_ms": 23.5,
+    "mean_ms": 19.6,
+    "statuses": {
+      "delivered": 30
+    },
+    "received": 30,
+    "duplicates": 0,
+    "all_in_order": true
+  },
+  {
+    "senders": 2,
+    "messages": 60,
+    "wall_s": 0.661,
+    "throughput_msg_s": 90.8,
+    "count": 60.0,
+    "p50_ms": 22.1,
+    "p95_ms": 26.8,
+    "max_ms": 27.6,
+    "mean_ms": 21.8,
+    "statuses": {
+      "delivered": 60
+    },
+    "received": 60,
+    "duplicates": 0,
+    "all_in_order": true
+  },
+  {
+    "senders": 4,
+    "messages": 120,
+    "wall_s": 0.83,
+    "throughput_msg_s": 144.5,
+    "count": 120.0,
+    "p50_ms": 27.1,
+    "p95_ms": 33.0,
+    "max_ms": 46.7,
+    "mean_ms": 27.4,
+    "statuses": {
+      "delivered": 120
+    },
+    "received": 120,
+    "duplicates": 0,
+    "all_in_order": true
+  }
+]

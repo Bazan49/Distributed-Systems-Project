@@ -127,6 +127,10 @@ class LocalStorePort(Protocol):
         """True if this message id was already stored (duplicate check)."""
         ...
 
+    def get_received(self, message_id: MessageId) -> ReceivedMessage | None:
+        """Return one message of the history, or ``None`` if it is not there."""
+        ...
+
     def list_received(
         self, conversation_id: ConversationId, limit: int = 100
     ) -> list[ReceivedMessage]:
