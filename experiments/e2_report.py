@@ -193,24 +193,25 @@ def main() -> None:
             f"{code('receipt.applied')}: el acuse lo marca entregado",
         ),
     ]
-    trace.sort(key=lambda row: row[0])
     if presence:
         span = f"{hora(when(presence[0]['ts']))}--{hora(when(presence[-1]['ts']))}"
-        trace.insert(
-            next(i for i, row in enumerate(trace) if row[0] >= restarted),
+        trace.append(
             (
                 when(presence[0]["ts"]),
                 "cliente 1",
                 f"{code('presence.renew_failed')} ({span}): {len(presence)} "
                 "renovaciones de la presencia sin quórum",
-            ),
+            )
         )
+    trace.sort(key=lambda row: row[0])
     trace_rows = " ".join(f"{hora(t)} & {p} & {e} \\\\" for t, p, e in trace)
 
     points = " ".join(f"({r['index']},{r['latency_ms']})" for r in crash_rows)
     delivery = summary["delivery"]
     values = {
         # what the run used
+        "EdosCommit": run["git"]["commit"],
+        "EdosRay": run["ray"].rsplit(".", 1)[0],
         "EdosMensajes": str(int(crash["count"])),
         "EdosCaidaS": coma(run["params"]["down_s"], 0),
         "EdosEnviadosAntes": str(crash["sent_before_crash"]),
