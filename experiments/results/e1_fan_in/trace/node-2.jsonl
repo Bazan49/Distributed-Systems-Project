@@ -1,0 +1,2 @@
+{"ts":"2026-11-30T02:20:29.391Z","level":"INFO","logger":"p08.logging_setup","event":"logging.configured","pid":293667,"process":"node-2","run":"30340cd4","node":"node-2","log_level":"INFO","file":"/home/aixa/Documentos/CC Studies/4to/Sistemas Distribuidos/Distributed-Systems-Project/experiments/results/e1_fan_in/trace/node-2.jsonl"}
+{"ts":"2026-11-30T02:20:29.405Z","level":"INFO","logger":"p08.ray_node","event":"actor.started","pid":293667,"process":"node-2","run":"30340cd4","node":"node-2"}

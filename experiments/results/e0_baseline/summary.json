@@ -1,0 +1,30 @@
+{
+  "direct": {
+    "count": 50.0,
+    "p50_ms": 19.6,
+    "p95_ms": 22.6,
+    "max_ms": 33.2,
+    "mean_ms": 20.0,
+    "statuses": {
+      "delivered": 50
+    }
+  },
+  "mailbox": {
+    "count": 50.0,
+    "p50_ms": 16.8,
+    "p95_ms": 19.0,
+    "max_ms": 21.1,
+    "mean_ms": 16.7,
+    "statuses": {
+      "accepted": 50
+    }
+  },
+  "delivery": {
+    "expected": 100,
+    "received": 100,
+    "duplicates": 0,
+    "in_order": true,
+    "waited_s": 0.21
+  },
+  "all_confirmed_after_s": 0.01
+}
