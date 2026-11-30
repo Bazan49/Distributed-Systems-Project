@@ -179,5 +179,144 @@ Observabilidad
 \subsection{Nodos de servicio}
 \label{sec:nodos}
 
-\pendiente{Tabla con el mismo formato para los problemas distribuidos de los
-nodos de servicio.}
+En los nodos, Ray aporta un solo tipo de actor: el \textbf{actor del nodo de
+servicio}. Cada nodo es un proceso con estado que guarda los buzones y el
+directorio de los usuarios que le tocan y que vive tanto como el clúster.
+
+Así lo aloja Ray:
+
+\begin{enumerate}[leftmargin=1.6em]
+  \item El lanzador pide a Ray un actor con \textbf{nombre}
+    (\code{service-node-\textit{id}}), en el \emph{namespace} del
+    despliegue, con \textbf{reinicio ilimitado}
+    (\code{max\_restarts=-1}). Si ese actor ya existe, Ray devuelve el
+    existente en lugar de crear otro.
+  \item El registro de Ray anota el nombre y \textbf{guarda los argumentos}
+    de creación: el identificador del nodo, su carpeta de datos y la
+    configuración de sus registros. El planificador elige una máquina y
+    arranca en ella un \textbf{proceso nuevo} para el actor.
+  \item En ese proceso se ejecuta la inicialización del nodo. Primero
+    configura sus registros, que la configuración del lanzador no alcanza
+    porque es otro proceso. Después abre sus dos bases SQLite, purga lo
+    caducado y arranca el hilo de purga periódica. El lanzador espera a que
+    todos los nodos hayan terminado antes de arrancar los clientes.
+  \item Desde entonces, cualquier proceso del clúster obtiene una referencia
+    al nodo \textbf{por su nombre} y lo llama de forma remota. Ray le entrega
+    las llamadas \textbf{de una en una}.
+  \item Si el proceso muere, Ray crea uno nuevo con \textbf{el mismo nombre
+    y los mismos argumentos}. El nodo reabre los mismos archivos y conserva
+    todo lo aceptado. Una llamada que estaba en curso falla y \emph{no se
+    repite}, a propósito.
+\end{enumerate}
+
+\begin{xltabular}{\textwidth}{@{}PDMQ@{}}
+\cabeceramapa
+\endfirsthead
+\cabeceramapa
+\endhead
+\bottomrule
+\endlastfoot
+
+Alojar cada nodo
+  & Cada nodo necesita un proceso propio y duradero, que mantenga abiertas
+    sus bases de datos y atienda a muchos clientes.
+  & \ray\ Un \textbf{actor del nodo de servicio}, con nombre. Es un actor y
+    no una tarea porque tiene estado (las bases abiertas, los
+    \emph{nonces} ya vistos) y debe vivir tanto como el clúster.
+    \propio\ Toda la lógica está en una clase normal, que se prueba sin Ray;
+    el actor solo la envuelve.
+  & ¿Qué proceso arranca y supervisa cada nodo en una máquina real? \\
+\midrule
+
+Sobrevivir a la caída del proceso
+  & Si el proceso de un nodo muere, el nodo debe volver solo y sin perder
+    nada de lo que aceptó.
+  & \ray\ \textbf{Reinicio de actores}: un proceso nuevo, con el mismo nombre
+    y los mismos argumentos. Las llamadas en curso fallan y no se repiten,
+    porque repetir una petición firmada la haría rechazar como reutilizada.
+    \propio\ Todo lo aceptado está en SQLite, y el proceso nuevo reabre los
+    mismos archivos.
+  & ¿Quién detecta que el proceso murió y lo vuelve a lanzar? \\
+\midrule
+
+Atar el nodo a sus datos
+  & Los archivos de un nodo están en un disco concreto. Si su proceso
+    arranca en otra máquina, empieza vacío.
+  & \ray\ \textbf{Recursos personalizados}: con la opción \code{pin\_nodes},
+    el nodo exige un recurso con su nombre que solo ofrece la máquina que
+    tiene sus archivos, así que Ray solo puede colocarlo y reiniciarlo allí.
+    \propio\ Una carpeta fija por nodo.
+  & ¿Cómo se liga la identidad de un nodo a su dirección y a su disco? \\
+\midrule
+
+Encontrar los nodos
+  & Un cliente nuevo solo conoce unos pocos nodos, las \emph{semillas}, y
+    tiene que aprender el resto.
+  & \ray\ El \textbf{registro de actores con nombre}: buscar un nodo por su
+    nombre y listar los nodos que existen. \propio\ Se pregunta a todas las
+    semillas a la vez, basta la primera respuesta válida y la lista solo
+    crece, porque decide la ubicación. Sin ninguna semilla viva, el cliente
+    no puede arrancar.
+  & ¿Semillas fijas, difusión entre nodos (\emph{gossip}) o un servicio de
+    nombres? \\
+\midrule
+
+Decidir dónde vive cada usuario
+  & Sin un servidor central, todos tienen que calcular los mismos tres nodos
+    para cada usuario.
+  & \ray\ Nada. \propio\ \textbf{Ubicación por afinidad} con
+    \emph{rendezvous hashing}.
+  & Ninguna: es una función pura. \\
+\midrule
+
+Replicar una escritura
+  & Un sobre o un registro debe quedar en varios nodos, y el cliente no debe
+    esperar al más lento.
+  & \ray\ Llamadas remotas \textbf{en paralelo} y espera de los resultados
+    \textbf{de uno en uno} con un plazo. \propio\ Quórum de 2 de 3 y
+    escrituras idempotentes.
+  & ¿Cómo esperar varias respuestas en paralelo, con un plazo total, sobre
+    conexiones propias? \\
+\midrule
+
+Saber qué nodo está vivo
+  & No hay que esperar a un nodo caído ni descartar uno que solo tardó.
+  & \ray\ Una llamada a un actor muerto falla al momento, y un nodo muerto
+    del todo desaparece del registro. \propio\ \textbf{Membresía}: vivo,
+    sospechoso o muerto, según las respuestas y el tiempo.
+  & ¿Bastan los plazos de las llamadas, o hace falta un detector de fallos
+    entre los nodos? \\
+\midrule
+
+Proteger el buzón
+  & Solo el dueño puede ver qué hay en su buzón y borrarlo.
+  & \ray\ Nada: cualquier proceso del clúster puede llamar a un nodo.
+    \propio\ Cada recogida o confirmación es una petición firmada por el
+    receptor, reciente y de un solo uso (sección~\ref{sec:operaciones}).
+  & Ninguna nueva; se puede sumar la autenticación del canal. \\
+\midrule
+
+No confiar en lo recibido
+  & Un cliente o un nodo pueden mentir o enviar datos mal formados.
+  & \ray\ Solo transporta los argumentos. \propio\ Los sobres y las
+    peticiones viajan como bytes y se reconstruyen con validación estricta.
+    Un registro del directorio solo se acepta si está firmado por su dueño y
+    tiene una versión mayor. Un rechazo es una respuesta, no un error.
+  & ¿Un formato binario propio también para los registros del directorio? \\
+\midrule
+
+Concurrencia dentro del nodo
+  & La purga periódica corre a la vez que las llamadas de los clientes.
+  & \ray\ El actor atiende una llamada a la vez. \propio\ Un hilo de purga
+    propio, y un candado que comparten con él todas las operaciones.
+  & ¿Hilos con candado o programación asíncrona? \\
+\midrule
+
+Relé temporal
+  & Un nodo no es una base de datos permanente: no debe guardar mensajes ni
+    rastros de actividad para siempre.
+  & \ray\ Nada. \propio\ Un sobre se borra cuando el receptor lo confirma, o
+    a los 14 días. Lo caducado se purga al arrancar y cada 60\,s, también las
+    presencias vencidas.
+  & Ninguna: es independiente del transporte. \\
+\end{xltabular}

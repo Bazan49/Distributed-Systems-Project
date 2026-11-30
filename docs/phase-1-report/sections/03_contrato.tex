@@ -33,6 +33,7 @@ cualquier implementación del sistema, la actual y la de la Fase~2.
 
 % ---------------------------------------------------------------------
 \subsection{Operaciones}
+\label{sec:operaciones}
 
 Las operaciones se agrupan en tres bloques. Todas, salvo las de cuenta, exigen
 una sesión iniciada.
@@ -117,6 +118,45 @@ acepta. Hasta entonces no pueden escribirse.
   & --- \\
 \bottomrule
 \end{tabularx}
+
+\subsubsection{Recoger los mensajes de los buzones}
+\label{sec:recoger}
+
+El usuario no llama a ninguna operación para recibir lo que le escribieron
+mientras estaba desconectado. Su dispositivo lo hace solo: al
+\op{iniciar sesión} y después cada 10\,s, \emph{recoge} los sobres que esperan
+en sus buzones y, cuando ya los guardó, \emph{confirma} a los nodos que pueden
+borrarlos. Los mensajes recogidos aparecen en el \op{historial} como cualquier
+otro.
+
+Un buzón no puede estar abierto a cualquiera. Quien conociera el
+identificador de Bob podría \emph{leer} su cola: no el contenido, que va
+cifrado, pero sí cuántos mensajes tiene y de quién. Peor aún, podría
+\emph{vaciarla}: una confirmación borra los mensajes, y Bob los perdería sin
+haberlos visto. Por eso cada recogida y cada confirmación es una
+\textbf{petición firmada} (\code{MailboxRequest}) que demuestra que la envía
+el dueño del buzón:
+
+\begin{itemize}
+  \item \textbf{Está firmada con la clave privada del receptor} y lleva su
+    clave pública. El nodo comprueba que el identificador del buzón es el
+    hash de esa clave y que la firma es válida. No necesita consultar el
+    directorio: la petición se certifica a sí misma.
+  \item \textbf{La firma cubre todos los campos}: la acción (recoger o
+    confirmar), el buzón, la clave, el límite, los identificadores que se
+    borran, la hora y un número aleatorio de un solo uso (\emph{nonce}).
+    Nadie puede convertir una recogida en una confirmación, cambiar los
+    mensajes que se borran ni reutilizar la firma como si fuera la de un
+    mensaje o un registro del directorio.
+  \item \textbf{Solo vale una vez y por poco tiempo}: la hora debe estar a
+    menos de 5 minutos del reloj del nodo, y el nodo rechaza un \emph{nonce}
+    que ya vio en ese intervalo. Una petición capturada no se puede repetir
+    más tarde. Cada reintento es una petición nueva, con otro \emph{nonce}.
+\end{itemize}
+
+Si algo falla (firma falsa, clave ajena, petición vieja o repetida), el nodo
+la rechaza \emph{antes de tocar su almacén} y lo registra. Así, solo el dueño
+de un buzón puede ver qué tiene y borrarlo.
 
 % ---------------------------------------------------------------------
 \subsection{Estados de un mensaje enviado}

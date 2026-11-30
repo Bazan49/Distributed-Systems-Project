@@ -1,8 +1,395 @@
 \section{Experimento inicial}
 \label{sec:experimento}
 
-\pendiente{Al menos un fallo, concurrencia o carga controlada que revele el
-comportamiento del runtime: por ejemplo, envíos concurrentes mientras cae uno y
-luego dos nodos; latencia y mensajes por segundo por la vía directa y por los
-buzones, con 3 y 5 nodos. Objetivo, montaje, resultados (tabla o gráfica) y
-qué semántica de fallo se observó, con referencias a los logs.}
+Esta sección mide el comportamiento del prototipo sobre un clúster de Ray real.
+Cada experimento sigue el mismo método: se parte de una \textbf{línea base} sin
+fallos y cada experimento posterior cambia \textbf{una sola cosa} respecto a
+ella, para que cualquier diferencia en el resultado se pueda atribuir a ese
+cambio. De cada uno se presenta la predicción, el procedimiento, la evidencia y
+la explicación.
+
+% =====================================================================
+\subsection{Montaje}
+
+Cada experimento es un programa de la carpeta \path{experiments/} que arranca su
+propio clúster, lo usa a través de la misma interfaz que el usuario
+(\code{RemoteClient}) y lo detiene al terminar. Cada nodo de servicio y cada
+dispositivo es un actor de Ray, es decir, un proceso propio.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{>{\bfseries}l X}
+\toprule
+Nodos de servicio & 3, con buzones replicados en 3 nodos y quórum de escritura 2 \\
+Dispositivos      & Un actor por dispositivo; su bucle de trabajo corre cada 200~ms \\
+Máquina           & Una sola máquina de 12 CPU; Ray 2.59 y Python 3.10 \\
+Código            & Commit \code{8e8c03e}, sin cambios locales (\code{dirty: false}) \\
+Semilla           & 7 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Cada ejecución guarda su evidencia en \path{experiments/results/<experimento>/}:
+
+\begin{itemize}[leftmargin=1.4em]
+  \item \code{run.json}: parámetros, semilla, commit y versiones, para poder
+        repetir la ejecución en las mismas condiciones;
+  \item \code{messages.csv}: una fila por mensaje, con su latencia y el estado
+        con que volvió el envío;
+  \item \code{summary.json}: las métricas agregadas;
+  \item \code{trace/}: el registro de cada proceso, que permite seguir un
+        mensaje concreto de un proceso a otro.
+\end{itemize}
+
+La predicción, la conclusión y la incertidumbre de cada experimento están en
+\path{experiments/records/}. Para repetir los experimentos:
+
+\begin{center}
+\small
+\begin{tabular}{l}
+\code{python -m experiments.e0\_baseline} \\
+\code{python -m experiments.e1\_fan\_in} \\
+\code{python -m experiments.e2\_node\_crash}
+\end{tabular}
+\end{center}
+
+% =====================================================================
+\subsection{E0 · Línea base}
+\label{sec:e0}
+
+\paragraph{Predicción.} Por la vía directa, cada envío vuelve como
+\estado{entregado} (\okok) en pocos milisegundos. Por los buzones tarda más,
+porque espera la confirmación de dos de los tres nodos, y vuelve como
+\estado{aceptado} (\ok). Cuando el receptor se conecta, recibe todos los
+mensajes, sin duplicados y en orden, y el emisor recibe los acuses de recibo.
+
+\paragraph{Procedimiento.} El cliente 1 envía 50 mensajes al cliente 2, uno
+tras otro, mientras el cliente 2 está conectado: van por la vía directa. Después
+el cliente 2 cierra sesión y el cliente 1 envía otros 50, que van a los buzones.
+Por último, el cliente 2 vuelve a conectarse.
+
+\paragraph{Evidencia.}
+
+\begin{center}
+\small
+\begin{tabular}{l r r r l}
+\toprule
+\textbf{Vía} & \textbf{p50} & \textbf{p95} & \textbf{Máximo} & \textbf{Estado al volver} \\
+\midrule
+Directa & 19,6 ms & 22,6 ms & 33,2 ms & 50 \estado{entregado} \\
+Buzones & 16,8 ms & 19,0 ms & 21,1 ms & 50 \estado{aceptado} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Al conectarse, el cliente 2 recibe los 100 mensajes, sin duplicados y en orden.
+El cliente 2 recoge los 50 mensajes de los buzones en una sola recogida, así
+que los confirma con un solo acuse de recibo, que lleva la lista de sus
+identificadores. El cliente 1 los ve como \estado{entregado} unos 80~ms después
+de que el cliente 2 guarde el último.
+
+\needspace{12\baselineskip}
+La traza muestra el recorrido de un mensaje por cada vía. Los tiempos son los
+del registro de cada proceso:
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{l l X}
+\toprule
+\textbf{Hora} & \textbf{Proceso} & \textbf{Evento} \\
+\midrule
+\multicolumn{3}{l}{\textit{Vía directa}} \\
+01.377 & cliente 1 & \code{message.queued}: el mensaje entra en la cola de salida \\
+01.388 & cliente 2 & \code{receive.stored}: el receptor lo guarda en su historial \\
+01.393 & cliente 1 & \code{delivery.direct\_delivered}: el emisor recibe la respuesta \\
+\midrule
+\multicolumn{3}{l}{\textit{Vía de los buzones}} \\
+02.301 & cliente 1 & \code{message.queued}: el mensaje entra en la cola de salida \\
+02.316 & cliente 1 & \code{delivery.mailbox\_accepted}: dos nodos confirmaron que lo guardaron \\
+03.257 & cliente 2 & \code{receive.stored}: al conectarse, el receptor lo recoge y lo guarda \\
+03.355 & cliente 2 & \code{message.queued}: el receptor pone en cola el acuse de recibo \\
+03.436 & cliente 1 & \code{receipt.applied}: el acuse marca entregados los 50 mensajes \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Cualquier mensaje se puede seguir de la misma forma, con su identificador:
+
+\begin{center}
+\code{python -m tools.logview trace/*.jsonl --msg <id>}
+\end{center}
+
+\paragraph{Explicación.} La predicción se cumple en cuanto a la corrección, pero
+no en cuanto a la latencia: la vía de los buzones no es más lenta que la
+directa. Las dos escriben en disco una vez:
+
+\begin{itemize}[leftmargin=1.4em]
+  \item la vía directa pasa por dos procesos (el buzón de entrada y el
+        dispositivo del receptor) y espera la respuesta de este;
+  \item la vía de los buzones escribe en los nodos en paralelo y espera a dos de
+        ellos.
+\end{itemize}
+
+En una sola máquina no hay latencia de red, así que esperar a dos nodos no
+cuesta más que el salto adicional de la vía directa. La diferencia prevista
+depende de la red, que este montaje no tiene.
+
+% =====================================================================
+\subsection{E1 · Muchos emisores, un receptor}
+\label{sec:e1}
+
+Este experimento cambia una sola cosa respecto a E0: el número de emisores que
+escriben a la vez a un mismo receptor conectado.
+
+\paragraph{Predicción.} El dispositivo del receptor guarda los mensajes de uno
+en uno, así que la latencia crece con el número de emisores y el rendimiento
+total se estabiliza. Si la espera supera el plazo de 1,5~s de la vía directa,
+algunos envíos acaban en los buzones. En cualquier caso, todos los mensajes
+llegan, sin duplicados y en el orden de cada emisor.
+
+\paragraph{Procedimiento.} Tres rondas, con 1, 2 y 4 emisores. En cada ronda,
+cada emisor envía 30 mensajes al mismo receptor, todos a la vez: los emisores
+esperan en una barrera y salen juntos.
+
+\needspace{8\baselineskip}
+\paragraph{Evidencia.}
+
+\begin{center}
+\small
+\begin{tabular}{c r r r r r}
+\toprule
+\textbf{Emisores} & \textbf{Mensajes} & \textbf{p50} & \textbf{p95} &
+\textbf{Total} & \textbf{Por emisor} \\
+\midrule
+1 & 30  & 20,4 ms & 21,6 ms & 50,9 msg/s  & 50,9 msg/s \\
+2 & 60  & 22,1 ms & 26,8 ms & 90,8 msg/s  & 45,4 msg/s \\
+4 & 120 & 27,1 ms & 33,0 ms & 144,5 msg/s & 36,1 msg/s \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[
+  name=rend, width=0.47\linewidth, height=5.2cm,
+  title={\small Rendimiento total}, xlabel={\small Emisores}, ylabel={\small msg/s},
+  xtick={1,2,4}, ymin=0, ymax=220, grid=major, grid style={gris!25},
+  tick label style={font=\footnotesize},
+  legend style={font=\scriptsize, at={(0.03,0.97)}, anchor=north west, draw=none},
+  legend cell align=left]
+  \addplot[acento, very thick, mark=*] coordinates {(1,50.9) (2,90.8) (4,144.5)};
+  \addplot[gris, dashed, thick] coordinates {(1,50.9) (2,101.8) (4,203.6)};
+  \legend{Medido, Proporcional}
+\end{axis}
+\begin{axis}[
+  at={(rend.east)}, anchor=west, xshift=1.6cm, width=0.47\linewidth, height=5.2cm,
+  title={\small Latencia por envío}, xlabel={\small Emisores}, ylabel={\small ms},
+  xtick={1,2,4}, ymin=0, ymax=40, grid=major, grid style={gris!25},
+  tick label style={font=\footnotesize},
+  legend style={font=\scriptsize, at={(0.03,0.03)}, anchor=south west, draw=none},
+  legend cell align=left]
+  \addplot[acento, very thick, mark=*] coordinates {(1,20.4) (2,22.1) (4,27.1)};
+  \addplot[aviso, very thick, mark=square*] coordinates {(1,21.6) (2,26.8) (4,33.0)};
+  \legend{p50, p95}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+Los 210 envíos vuelven como \estado{entregado} por la vía directa; el más lento
+tarda 46,7~ms. El receptor recibe los 210 mensajes, sin duplicados y en el
+orden de cada emisor.
+
+\paragraph{Explicación.} La predicción se cumple en parte. La contención existe:
+la latencia crece con el número de emisores y cada emisor envía más despacio
+(de 50,9 a 36,1~msg/s), porque el dispositivo del receptor atiende los mensajes
+de uno en uno. Pero con esta carga la contención es pequeña:
+
+\begin{itemize}[leftmargin=1.4em]
+  \item el rendimiento total no se estabiliza: con cuatro emisores es 2,8 veces
+        el de uno, por debajo de la recta proporcional pero todavía creciendo;
+  \item ningún envío se acerca al plazo de 1,5~s, así que ninguno acaba en los
+        buzones.
+\end{itemize}
+
+El receptor no llega a saturarse, así que el punto de saturación queda sin
+medir.
+
+\begin{limite}
+\textbf{Incertidumbre restante.} Todo corre en una sola máquina: los procesos
+comparten la CPU, así que parte de la contención medida es de CPU y no del
+receptor, y no hay latencia de red. Además, cada cifra es de una sola ejecución.
+En ejecuciones de prueba anteriores, el aumento con cuatro emisores varió entre
+2,5 y 3,2 veces, así que las cifras son indicativas: lo que se mantiene entre
+ejecuciones es la tendencia.
+\end{limite}
+
+% =====================================================================
+\subsection{E2 · Caída de nodos de servicio}
+\label{sec:exp-nodos}
+% Todas las cifras de esta subsección salen de e2_datos.tex, que genera
+% `python -m experiments.e2_report` a partir de la última ejecución de E2.
+\input{sections/e2_datos}
+
+Este experimento cambia una sola cosa respecto a E0: \textbf{fallan los nodos
+de servicio}. Usa la misma configuración (3 nodos, semilla 7, ciclo de
+200~ms), y el cliente 2 está desconectado todo el tiempo, así que todos los
+envíos van por los buzones.
+
+\paragraph{Predicción.} Con un nodo caído, el quórum de 2 de 3 sigue
+aceptando: los envíos vuelven como \estado{aceptado} (\ok), con una latencia
+parecida a la de E0 por los buzones. Si el nodo muere y Ray lo reinicia, el
+proceso nuevo vuelve en uno o dos segundos y ningún envío lo nota. Con dos
+nodos caídos no hay quórum: los envíos vuelven \estado{en cola} y no se pierde
+ninguno. El primero se reintenta con espera exponencial y los demás esperan
+detrás. Cuando vuelve un nodo, la cola se vacía en el siguiente reintento,
+como mucho unos segundos después. Al conectarse, el cliente 2 recibe todo, sin
+duplicados y en orden.
+
+\paragraph{Procedimiento.} El cliente 1 envía \EdosMensajes{} mensajes al
+cliente 2, uno tras otro, en cada una de tres fases:
+
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Reinicio por Ray}: tras los \EdosEnviadosAntes{} primeros envíos
+        de la ráfaga, el proceso del nodo 1 muere (\code{crash\_node}) y Ray
+        lo reinicia solo.
+  \item \textbf{Un nodo caído}: el nodo 2 muere y se queda caído
+        (\code{kill\_node}).
+  \item \textbf{Dos nodos caídos}: además muere el nodo 3. Tras \EdosCaidaS~s,
+        el nodo 3 vuelve con sus datos (\code{restart\_node}) y se mide cuándo
+        se acepta cada mensaje. Después vuelve el nodo 2.
+\end{enumerate}
+
+Por último, el cliente 2 se conecta.
+
+\needspace{10\baselineskip}
+\paragraph{Evidencia.}
+
+\begin{center}
+\small
+\begin{tabular}{l r r r l}
+\toprule
+\textbf{Fase} & \textbf{p50} & \textbf{p95} & \textbf{Máximo} & \textbf{Estado al volver} \\
+\midrule
+E0, por los buzones & \EceroPcincuenta{} ms & \EceroPnoventaycinco{} ms & \EceroMax{} ms & 50 \estado{aceptado} \\
+Reinicio por Ray    & \EdosCrashPcincuenta{} ms & \EdosCrashPnoventaycinco{} ms & \EdosCrashMax{} ms & \EdosCrashAceptados{} \estado{aceptado} \\
+Un nodo caído       & \EdosUnoPcincuenta{} ms & \EdosUnoPnoventaycinco{} ms & \EdosUnoMax{} ms & \EdosUnoAceptados{} \estado{aceptado} \\
+Dos nodos caídos    & \EdosDosPcincuenta{} ms & \EdosDosPnoventaycinco{} ms & \EdosDosMax{} ms & \EdosDosEnCola{} \estado{en cola} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+En la fase de reinicio, el proceso nuevo del nodo 1 responde
+\EdosRecuperacionS~s después de morir el anterior. La gráfica muestra la
+latencia de cada envío de esa fase, en escala logarítmica. El más lento, el
+que sale justo después de la caída, tarda \EdosLentoS~s.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.92\linewidth, height=5cm, ymode=log,
+  xlabel={\small Envío de la fase de reinicio}, ylabel={\small ms},
+  xmin=-1, xmax=\EdosMensajes, ymin=10, ymax=\EdosYmax, grid=major,
+  grid style={gris!25}, tick label style={font=\footnotesize},
+  legend style={font=\scriptsize, at={(0.98,0.97)}, anchor=north east, draw=none},
+  legend cell align=left]
+  \EdosGrafica
+  \addplot[gris, dashed, thick] coordinates {(-1,\EceroLinea) (\EdosMensajes,\EceroLinea)};
+  \addplot[aviso, thick] coordinates {(\EdosLineaCaida,10) (\EdosLineaCaida,\EdosYmax)};
+  \legend{Envío, p50 de E0, Muere el nodo 1}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+Con dos nodos caídos, los \EdosColaAlVolver{} mensajes seguían en cola cuando
+volvió el nodo 3. El primero había fallado \EdosIntentosFallidos{} veces, con
+esperas de \EdosEsperas~s. Se aceptó \EdosPrimeroTrasVolverS~s después de que
+el nodo volviera, y la cola quedó vacía a los \EdosVaciadaS~s. Al conectarse,
+el cliente 2 recibe \EdosRecibidos{} de los \EdosEsperados{} mensajes,
+\EdosSinDuplicados{} y \EdosEnOrden, y el cliente 1 acaba viendo \EdosEntregados{} como \estado{entregado} (\okok).
+
+\needspace{14\baselineskip}
+La traza sigue al primer mensaje de la fase con dos nodos caídos, el que
+encabeza la cola. Las horas son segundos dentro del minuto:
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{l l X}
+\toprule
+\textbf{Hora} & \textbf{Proceso} & \textbf{Evento} \\
+\midrule
+\EdosTraza
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Explicación.} La predicción se cumple en lo esencial: \textbf{no se
+pierde ningún mensaje en ninguna fase}. Con un nodo caído, el quórum se
+alcanza con los dos que quedan, y la latencia apenas cambia respecto a E0,
+porque la llamada al nodo caído falla al momento, sin agotar el plazo. Con dos
+caídos, los envíos no bloquean al usuario: vuelven en cola en unos
+milisegundos, y la cola duradera los reintenta sin perder el orden. Hay tres
+diferencias con lo previsto:
+
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{El reinicio sí se nota, en un envío}, que tarda \EdosLentoS~s.
+        No es Ray: en una prueba aislada, \code{ray.wait} devuelve las dos
+        respuestas de los nodos vivos en milisegundos aunque el tercero se
+        esté reiniciando. Lo retiene el propio cliente. Una operación de su
+        bucle que espera a \emph{todos} los nodos (el \emph{ping} de
+        membresía o la recogida) se queda esperando al nodo que se reinicia,
+        y el envío espera detrás de ella porque el cliente atiende todo con
+        un único candado. En la traza, el mensaje se acepta en su primer
+        intento, justo después de que el cliente registra el fallo del nodo.
+  \item \textbf{El tiempo hasta vaciar la cola no depende del nodo, sino de la
+        espera en curso.} Cuando el nodo vuelve, nadie avisa al cliente 1: la
+        cola se vacía en el siguiente reintento del primer mensaje. Ese
+        retraso está acotado por la espera en curso, que crece con cada
+        intento fallido.
+  \item \textbf{La presencia se renueva sin espera exponencial.} Mientras no
+        hay quórum, el cliente 1 lo intenta en cada vuelta de su bucle:
+        \EdosPresenciaFallos{} veces en \EdosPresenciaS~s. No rompe nada, pero
+        es tráfico inútil contra el nodo que queda.
+\end{itemize}
+
+Al conectarse, el cliente 2 recoge 100 mensajes y el resto en la ronda
+siguiente, 10~s después: la recogida va por rondas de 100.
+
+\begin{limite}
+\textbf{Incertidumbre restante.} Una sola ejecución, en una sola máquina y sin
+latencia de red. El tiempo hasta vaciar la cola depende del momento en que
+vuelve el nodo respecto a la espera exponencial, así que habría que repetir la
+fase con distintas duraciones de la caída para acotarlo. Solo se probaron
+caídas de procesos. En una partición de red el nodo sigue vivo pero no
+responde, y las llamadas agotarían el plazo de 2~s en lugar de fallar al
+momento. Con los registros a nivel INFO no se distingue qué operación del
+bucle retuvo el envío más lento.
+\end{limite}
+
+% =====================================================================
+\subsection{Qué revelan sobre el runtime}
+
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{El dispositivo del receptor es un punto de serialización.} Ray
+        ejecuta hasta cuatro llamadas a la vez en el actor del dispositivo,
+        pero un candado del cliente protege su estado y las atiende de una en
+        una. Esa es la contención que mide E1.
+  \item \textbf{Sin red, el coste lo dominan los procesos y el disco.} Un envío
+        completo, que incluye llamadas entre actores y una escritura en disco,
+        tarda unos 20~ms en la misma máquina, sea cual sea la vía. Por eso la
+        vía directa y la de los buzones tardan lo mismo (E0).
+  \item \textbf{La corrección no depende del camino.} En las dos vías y con
+        cualquier número de emisores, todos los mensajes llegan una vez y en
+        orden, y el emisor acaba viendo cada mensaje como entregado. Es lo que
+        garantizan los mecanismos propios del cliente (cola duradera,
+        deduplicación, orden por conversación y acuses), no Ray.
+  \item \textbf{Ante una caída, Ray reinicia y el código propio garantiza.}
+        La semántica de fallo observada es la de \emph{caída de proceso}:
+        una llamada a un nodo muerto falla al momento, y una que estaba en
+        curso al morir no se repite. Ray aporta solo el reinicio del nodo con
+        su nombre, en \EdosRecuperacionS~s, y reabre los mismos archivos. Que no se pierda
+        ningún mensaje, con uno o con dos nodos caídos, lo garantizan el
+        quórum de 2 de 3 y la cola de reintentos del cliente (E2). El único
+        efecto visible del reinicio vino del cliente, no de Ray: una operación
+        que espera a todos los nodos retiene, por el candado del cliente, a
+        los envíos que vienen detrás.
+\end{itemize}

@@ -1,5 +1,5 @@
 % Reporte de la Fase 1 · P08 Mensajería segura descentralizada
-% Compilar:  cd report && pdflatex main.tex && pdflatex main.tex
+% Compilar:  cd docs/phase-1-report && pdflatex main.tex && pdflatex main.tex
 % (dos pasadas para que el índice y las referencias queden al día)
 
 \documentclass[11pt,a4paper]{article}
@@ -53,12 +53,15 @@
 \usepackage{tabularx}
 \usepackage{xltabular}   % tablas tabularx que se parten entre páginas
 \usepackage{array}
+\usepackage{needspace}
 \newcolumntype{L}{>{\raggedright\arraybackslash}X}
 \renewcommand{\arraystretch}{1.3}
 \usepackage{enumitem}
 \setlist{itemsep=0.25em,topsep=0.3em}
 \usepackage[most]{tcolorbox}
 \usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
 \usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,babel}
 
 % Idea clave de una sección
