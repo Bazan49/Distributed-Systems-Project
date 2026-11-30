@@ -1,4 +1,4 @@
-"""Tests for the MembershipService (task 1B.2), with a manual clock."""
+"""Tests for the MembershipService , with a manual clock."""
 
 import logging
 

@@ -265,7 +265,7 @@ def test_the_node_tracks_its_peers(node: ServiceNode, clock: ManualClock) -> Non
     assert node.active_peers(["node-3", "node-4"]) == ["node-4"]
 
 
-# ================= discovery (task 2.4) =================
+# ================= discovery =================
 def test_node_of_actor_reads_back_the_node_id() -> None:
     assert node_of_actor(actor_name("node-3")) == NodeId("node-3")
     assert node_of_actor("echo") is None  # some other actor

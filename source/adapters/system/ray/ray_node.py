@@ -150,8 +150,7 @@ def _restarted_by_ray() -> bool:
 def actor_name(node_id: str) -> str:
     """Name under which the actor of ``node_id`` is registered in Ray.
 
-    Lets anyone find it with ``ray.get_actor(actor_name(...))`` (the gateway
-    of task 2.3), and the name survives restarts.
+    Lets anyone find it with ``ray.get_actor(actor_name(...))`` (the gateway), and the name survives restarts.
     """
     return f"{ACTOR_PREFIX}{NodeId(node_id).value}"
 
@@ -176,7 +175,7 @@ def node_of_actor(name: str) -> NodeId | None:
 
 
 def registered_nodes(namespace: str | None = None) -> list[NodeId]:
-    """Every service node whose actor is registered in Ray right now (discovery, task 2.4).
+    """Every service node whose actor is registered in Ray right now (discovery).
 
     Ray keeps the name of an actor while it lives or is being restarted, and
     drops it when the actor dies for good. So this is the list of nodes that
@@ -418,7 +417,7 @@ class ServiceNode:
     # ---- discovery ----
     @_serialized
     def list_nodes(self) -> NodeReply[list[str]]:
-        """The service nodes available now, as node ids (task 2.4).
+        """The service nodes available now, as node ids.
 
         That is: every node actor registered in Ray, plus this node, minus the
         peers this node's membership considers DEAD. Sorted. A new client asks

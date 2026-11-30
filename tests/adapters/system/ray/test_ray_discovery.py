@@ -1,4 +1,4 @@
-"""Discovery with real Ray (task 2.4).
+"""Discovery with real Ray.
 
 Acceptance criterion: a new client obtains the list of nodes from any initial node.
 

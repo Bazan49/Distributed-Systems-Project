@@ -1,4 +1,4 @@
-"""Tests for the pure quorum rules (task 1B.7, domain part)."""
+"""Tests for the pure quorum rules."""
 
 from dataclasses import replace
 
