@@ -60,14 +60,16 @@ Relés temporales, sin base de datos central permanente
 
 Además, el prototipo confirma la entrega de los mensajes que pasaron por los
 buzones con acuses de recibo cifrados, y tolera la caída de uno de los tres
-nodos sin que el usuario lo note.
+nodos sin perder ni duplicar mensajes.
 
 % ---------------------------------------------------------------------
 \subsection{Ejecución distribuida real}
 
 Ninguna parte del sistema comparte memoria con otra: cada pieza es un proceso
-independiente, alojado por Ray como un \emph{actor}, y se comunica con las
-demás solo mediante mensajes.
+independiente y se comunica con las demás solo mediante mensajes. Los nodos,
+los dispositivos y los buzones de entrada son \emph{actores} alojados por Ray;
+la interfaz y el lanzador son procesos propios que se conectan al clúster de
+Ray para hablar con ellos.
 
 \begin{center}
 \small
@@ -85,8 +87,8 @@ Buzón de entrada & uno por usuario conectado & El punto donde otros dispositivo
   conectado. \\
 Interfaz & una por usuario & La consola desde la que el usuario opera su
   dispositivo. \\
-Lanzador & 1 & Arranca los nodos a partir de un archivo de configuración y los
-  detiene. \\
+Lanzador & 1 & Arranca los nodos, y los dispositivos que indique, a partir de
+  un archivo de configuración, y los detiene. \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -121,7 +123,7 @@ conectado o no.
   % phase 1: receiver online
   \node[phase] at (-1.45,-0.9) {Cliente 2 conectado};
   \draw[msg] (0,-1.8) -- node[above,note]{¿está conectado el cliente 2?} (4.2,-1.8);
-  \draw[back] (4.2,-2.4) -- node[above,note]{sí: presencia firmada (2 de 3)} (0,-2.4);
+  \draw[back] (4.2,-2.4) -- node[above,note]{sí: su presencia firmada} (0,-2.4);
   \draw[msg] (0,-3.1) -- node[above,note,pos=0.27]{mensaje cifrado} (8.4,-3.1);
   \draw[msg] (8.4,-3.7) -- node[above,note]{lo recoge} (12.6,-3.7);
   \draw[back] (12.6,-4.3) -- node[above,note]{guardado} (8.4,-4.3);

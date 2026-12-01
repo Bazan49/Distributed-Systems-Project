@@ -142,8 +142,8 @@ class DeliveryPolicy:
         batch_limit: most messages taken from the outbox per round.
 
     With the defaults, the ceilings are 1 s, 2 s, 4 s ... capped at 5 min,
-    and a message expires after 12 failed attempts (roughly 15 to 30
-    minutes of trying, depending on the jitter).
+    and a message expires after 12 failed attempts. The 11 waits between
+    them add up to 9.3 to 18.5 minutes, depending on the jitter.
     """
 
     direct_timeout_ms: int = 1_500

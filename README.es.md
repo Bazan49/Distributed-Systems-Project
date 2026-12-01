@@ -12,7 +12,9 @@ Computación, Universidad de La Habana.
 **Estado: Fase 1**, un prototipo que funciona distribuido sobre actores de
 [Ray](https://www.ray.io/), con cada nodo de servicio y cada dispositivo en su
 propio proceso. El diseño, el contrato y los experimentos se explican en el
-[reporte de la Fase 1](docs/phase-1-report/main.pdf).
+[reporte de la Fase 1](docs/phase-1-report/main.pdf), y el flujo de cada
+operación, paso a paso y con las piezas de Ray de las que depende, está en
+[`docs/phase-1-report/workflows/`](docs/phase-1-report/workflows/README.md).
 
 ## Requisitos
 

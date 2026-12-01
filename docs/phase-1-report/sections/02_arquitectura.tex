@@ -94,12 +94,14 @@ Pasarela a nodos  & Hablar con los nodos de servicio: buzones y directorio,
                     con quórum y plazos. & \ray\ actores de los nodos \\
 Transporte directo & Entregar un mensaje a otro dispositivo conectado y
                     recibir los suyos. & \ray\ actor del buzón de entrada \\
-Buzón y directorio & El almacenamiento de cada nodo de servicio. & SQLite \\
+Almacén de buzones & Los sobres pendientes que guarda cada nodo de servicio. & SQLite \\
+Almacén del directorio & Los registros de presencia que guarda cada nodo de
+                    servicio. & SQLite \\
 \bottomrule
 \end{tabularx}
 \end{center}
 
-De los seis puertos, \textbf{solo dos se implementan con Ray}: los que
+De los siete puertos, \textbf{solo dos se implementan con Ray}: los que
 comunican procesos. Todo lo demás (almacenamiento, criptografía, reloj) es
 independiente del entorno de ejecución.
 

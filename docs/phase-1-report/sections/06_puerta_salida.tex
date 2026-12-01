@@ -34,14 +34,17 @@ Ninguna garantía depende de Ray, así que en la Fase~2 basta con reemplazar esa
 los experimentos de la sección~\ref{sec:experimento}:
 
 \begin{itemize}[leftmargin=1.4em]
-  \item una llamada a un nodo caído falla al momento, sin agotar el plazo, y Ray
-        reinicia el nodo en poco más de un segundo con sus datos (E2);
-  \item con un nodo caído no se nota nada; con dos, los envíos esperan
-        \estado{en cola} y salen solos cuando vuelve un nodo, sin perder
-        ninguno (E2);
+  \item Ray reinicia el proceso de un nodo en 0,12~s, con sus datos. Una
+        llamada a un nodo que ya se sabe muerto falla al momento, sin agotar
+        el plazo; una que iba al proceso que murió tarda alrededor de un
+        segundo en fallar, aunque el proceso nuevo ya esté arrancado (E2);
+  \item con un nodo caído no se pierde ni se duplica nada, y los envíos
+        tardan lo mismo que sin fallos; con dos, esperan \estado{en cola} y
+        salen solos cuando vuelve un nodo, sin perder ninguno (E2);
   \item la consulta de si el receptor está conectado espera a todos los nodos,
-        así que un envío espera al nodo que acaba de morir hasta que Ray
-        detecta su muerte. Es un efecto de nuestro código, no de Ray (E2);
+        así que un envío que coincide con la caída de un nodo espera ese
+        segundo. El segundo lo pone Ray; que el envío lo espere es decisión
+        de nuestro código (E2);
   \item sin red real, la vía directa y los buzones tardan lo mismo (E0), y un
         receptor con cuatro emisores a la vez no se satura (E1).
 \end{itemize}

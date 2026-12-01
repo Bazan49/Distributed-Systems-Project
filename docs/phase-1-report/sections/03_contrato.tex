@@ -151,7 +151,11 @@ el dueño del buzón:
   \item \textbf{Solo vale una vez y por poco tiempo}: la hora debe estar a
     menos de 5 minutos del reloj del nodo, y el nodo rechaza un \emph{nonce}
     que ya vio en ese intervalo. Una petición capturada no se puede repetir
-    más tarde. Cada reintento es una petición nueva, con otro \emph{nonce}.
+    más tarde, con una excepción: el nodo guarda en memoria los
+    \emph{nonces} que vio y los olvida al reiniciarse, así que durante esos
+    5 minutos aceptaría una vez más una petición anterior al reinicio
+    (sección~\ref{sec:limitaciones}). Cada reintento es una petición nueva,
+    con otro \emph{nonce}.
 \end{itemize}
 
 Si algo falla (firma falsa, clave ajena, petición vieja o repetida), el nodo
@@ -242,10 +246,12 @@ suplanta a un contacto, no llega nunca al historial. Los nodos de la red no
 guardan texto legible.
 \end{garantia}
 
-\begin{garantia}{La caída de un nodo no se nota}
-Con uno de los tres nodos caído, el sistema funciona igual. Con dos caídos,
-los mensajes nuevos esperan en el dispositivo del remitente, se reintentan
-durante unos minutos y salen solos si la red se recupera a tiempo.
+\begin{garantia}{Un nodo caído no interrumpe el servicio}
+Con uno de los tres nodos caído, el sistema sigue funcionando y no se pierde
+ni se duplica ningún mensaje; en el momento de la caída, un envío puede tardar
+alrededor de un segundo (sección~\ref{sec:exp-nodos}). Con dos caídos, los
+mensajes nuevos esperan en el dispositivo del remitente, se reintentan durante
+unos 10 a 18 minutos y salen solos si la red se recupera a tiempo.
 \end{garantia}
 
 \begin{garantia}{Los contactos se pueden comprobar}
@@ -276,9 +282,10 @@ una se indica su justificación y la solución prevista para la Fase~2.
 
 \textsf{\textbf{Se tolera la caída de un nodo, no de dos.}}
 Cada usuario tiene sus datos en tres nodos, y un mensaje se acepta cuando lo
-guardan dos. Con dos nodos caídos se pueden recoger los mensajes ya
-depositados, pero no depositar nuevos ni publicar la presencia: los envíos
-esperan en la cola del remitente.
+guardan dos. Con dos nodos caídos no se pueden depositar mensajes nuevos ni
+publicar la presencia: los envíos esperan en la cola del remitente. Los
+mensajes ya depositados se pueden recoger si el nodo que queda tiene copia:
+normalmente la tienen los tres, pero solo dos están garantizadas.
   & Exigir dos copias de tres garantiza que un mensaje aceptado sobrevive a la
     pérdida de cualquier nodo. Es la configuración mínima con esa propiedad, y
     cada réplica adicional encarece todos los envíos.
@@ -291,12 +298,14 @@ esperan en la cola del remitente.
 Para escribir a alguien hace falta que haya aceptado la solicitud de
 contacto; hasta entonces solo viaja la solicitud.
   & El mensaje se cifra con la clave pública del receptor, que llega con su
-    enlace. La aceptación mutua impide que un desconocido envíe mensajes no
-    deseados o llene los buzones de otro usuario; las solicitudes pendientes
-    están limitadas a cincuenta.
+    enlace. En el cliente del proyecto, la aceptación mutua impide que un
+    desconocido envíe mensajes no deseados; las solicitudes pendientes están
+    limitadas a cincuenta. Los nodos no lo comprueban: aceptan cualquier
+    sobre bien formado sin saber quién lo deposita, así que un cliente
+    modificado podría llenar el buzón de otro usuario.
   & Solicitudes de mensaje: un primer mensaje que acompaña a la solicitud y
-    se muestra aparte hasta aceptarla, junto con el bloqueo de remitentes y
-    un límite de envíos por remitente en los nodos. \\
+    se muestra aparte hasta aceptarla, junto con el bloqueo de remitentes y,
+    en los nodos, comprobar quién deposita y limitar sus envíos. \\
 \midrule
 
 \textsf{\textbf{La conexión de un contacto es orientativa.}}
@@ -328,9 +337,10 @@ remitente recibe el acuse del receptor.
 
 \textsf{\textbf{La caída de un nodo puede retrasar un envío.}}
 Antes de depositar un mensaje, el cliente consulta a los nodos si el receptor
-está conectado y espera la respuesta de los tres. Si uno acaba de morir, su
-llamada no falla hasta que Ray detecta la muerte: en el experimento E2
-(sección~\ref{sec:exp-nodos}), un envío tardó algo más de un segundo. Recoger,
+está conectado y espera la respuesta de los tres. Si uno acaba de morir, la
+llamada que iba a su proceso tarda alrededor de un segundo en fallar, aunque
+Ray ya lo haya reiniciado: en el experimento E2 (sección~\ref{sec:exp-nodos}),
+un envío tardó algo más de un segundo. Recoger,
 confirmar y comprobar qué nodos viven también esperan a todos, y se hacen con
 el candado del cliente tomado, así que los envíos esperan detrás. Si un nodo
 deja de responder sin morir, cada una de esas esperas dura el plazo completo
@@ -346,6 +356,17 @@ de 2~s.
     ronda siguiente. Confirmar a todos los nodos sin esperar su respuesta. Y
     comprobar qué nodos viven sin tener tomado el candado, porque esa
     operación sí debe esperar a todos. \\
+\midrule
+
+\textsf{\textbf{Un nodo que se reinicia olvida los \emph{nonces} vistos.}}
+Los guarda en memoria. Durante los 5 minutos que vale una petición, un nodo
+recién reiniciado aceptaría una vez más una recogida o una confirmación
+capturada antes del reinicio.
+  & Repetir una petición no da acceso al contenido: una recogida devuelve
+    sobres cifrados, aunque revela cuántos mensajes hay y quién los envió, y
+    una confirmación vuelve a borrar lo que ya estaba borrado.
+  & Guardar los \emph{nonces} vistos en la base del nodo, o rechazar las
+    peticiones emitidas antes de que el nodo arrancara. \\
 
 \end{xltabular}
 

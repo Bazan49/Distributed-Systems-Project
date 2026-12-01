@@ -128,6 +128,10 @@ def main() -> None:
         fault("crash_node", "node-1", sent_before=sent_before_crash)
         started = time.perf_counter()
         crash_node(c.running, "node-1")
+        # Until crash_node got an answer from the NEW process. This is not how
+        # long Ray takes to restart it (that is the node's actor.restarted in
+        # its trace): a call that was going to the dead process takes about a
+        # second to fail, even when the new one is already up.
         recovery_s = time.perf_counter() - started
         fault("restarted_by_ray", "node-1", recovery_s=round(recovery_s, 3))
         worker.join()
@@ -238,7 +242,8 @@ def main() -> None:
         evidence="messages.csv (una fila por mensaje, con la fase y, en la tercera, "
         "cuándo se aceptó), summary.json, trace/ (logs de cada proceso).",
         observed_result=(
-            f"Reinicio por Ray: el nodo volvió en {summary['crash']['ray_recovery_s']} "
+            "Reinicio por Ray: crash_node recibió respuesta del proceso nuevo a "
+            f"los {summary['crash']['ray_recovery_s']} "
             f"s; envíos p50 {cr['p50_ms']} ms, p95 {cr['p95_ms']} ms, máximo "
             f"{cr['max_ms']} ms; estados {cr['statuses']}. Un nodo caído: p50 "
             f"{one['p50_ms']} ms, p95 {one['p95_ms']} ms; estados {one['statuses']}. "

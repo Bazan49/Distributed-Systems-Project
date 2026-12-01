@@ -46,7 +46,7 @@ sequenceDiagram
     N-->>G: registro v=17
     N-->>G: registro v=18
     N-->>G: nada (no lo tenía)
-    Note over G,N: si un nodo murió con la llamada en curso, la lectura<br/>lo espera hasta que Ray detecta la muerte (~1 s)
+    Note over G,N: si un nodo murió con la llamada en curso, la lectura<br/>la espera ~1 s hasta que Ray la da por fallida, aunque ya lo haya reiniciado
     G-->>Q: respuestas
     Q->>Q: membresía: quién respondió
     loop por cada registro recibido

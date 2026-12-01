@@ -31,14 +31,14 @@ sequenceDiagram
     Note over Q,DB: A. El proceso muere y Ray lo reinicia solo (max_restarts=-1)
     G->>P1: llamada en curso
     GCS->>P1: el proceso muere (crash o ray.kill con no_restart=False)
-    P1--xG: RayActorError. Con max_task_retries=0 no se repite
-    Note over G,P1: la llamada en curso no falla al morir el proceso,<br/>sino cuando Ray detecta la muerte (en E2, ~1 s después)
-    G-->>Q: NodeReply(ok=False, "node down")
-    Q->>Q: membresía: node-2 pasa a SUSPECT
-    GCS->>P2: crea un proceso nuevo con el mismo nombre<br/>y los mismos argumentos de __init__
+    GCS->>P2: crea enseguida un proceso nuevo con el mismo nombre<br/>y los mismos argumentos de __init__ (en E2, a los 0,12 s)
     P2->>P2: LogSetup y log actor.restarted
     P2->>DB: reabre los mismos archivos SQLite
     P2->>DB: purge_expired: lo que caducó mientras estaba caído
+    P1--xG: RayActorError, ~1 s después de la caída. Con max_task_retries=0 no se repite
+    Note over G,P1: Ray espera hasta 1 s a saber por qué murió el actor<br/>antes de fallar la llamada (timeout_ms_task_wait_for_death_info)
+    G-->>Q: NodeReply(ok=False, "node down")
+    Q->>Q: membresía: node-2 pasa a SUSPECT
     G->>P2: la siguiente llamada usa el mismo handle
     P2-->>G: ok, con todos los datos aceptados antes
     G-->>Q: NodeReply ok, y node-2 vuelve a ALIVE
@@ -65,10 +65,13 @@ Hay dos casos distintos al llamar a un nodo caído:
 
 - Si el cliente **ya sabe** que está caído (no hay actor con ese nombre), la
   llamada falla al momento.
-- Si la llamada **estaba en curso** cuando murió el proceso, falla cuando Ray
-  detecta la muerte, en torno a un segundo después (lo midió E2).
+- Si la llamada **iba al proceso que murió**, tarda en torno a un segundo en
+  fallar, aunque Ray ya haya arrancado el proceso nuevo (en E2, a los 0,12 s).
+  Antes de fallar una llamada cuya conexión se cortó, Ray espera hasta 1 s a
+  saber por qué murió el actor (`timeout_ms_task_wait_for_death_info`).
 
 Una llamada en curso cuando el nodo muere **falla y no se repite**
-(`max_task_retries=0`). Si Ray la repitiera en el proceso nuevo, reenviaría una
-petición de buzón ya firmada con su *nonce*, y el nodo la rechazaría como
-repetida. Por eso es el cliente quien la reintenta, con una petición nueva.
+(`max_task_retries=0`): cada intento debe ser una petición nueva, con otro
+*nonce*, y quien decide reintentar es el cliente, con su quórum y sus plazos.
+Si Ray la repitiera en el proceso nuevo, reutilizaría el *nonce*, y ese nodo ni
+siquiera lo notaría, porque al reiniciarse olvida los *nonces* que vio.

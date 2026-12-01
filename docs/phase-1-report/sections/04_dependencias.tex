@@ -232,8 +232,11 @@ Sobrevivir a la caída del proceso
   & Si el proceso de un nodo muere, el nodo debe volver solo y sin perder
     nada de lo que aceptó.
   & \ray\ \textbf{Reinicio de actores}: un proceso nuevo, con el mismo nombre
-    y los mismos argumentos. Las llamadas en curso fallan y no se repiten,
-    porque repetir una petición firmada la haría rechazar como reutilizada.
+    y los mismos argumentos. Las llamadas en curso fallan y no se repiten:
+    cada intento debe ser una petición nueva, con otro \emph{nonce}, y quien
+    decide reintentar es el cliente, con su quórum y sus plazos. Si Ray la
+    repitiera en el proceso nuevo, reutilizaría el \emph{nonce}, y ese nodo
+    ni siquiera lo notaría, porque al reiniciarse olvida los que vio.
     \propio\ Todo lo aceptado está en SQLite, y el proceso nuevo reabre los
     mismos archivos.
   & ¿Quién detecta que el proceso murió y lo vuelve a lanzar? \\
@@ -281,9 +284,11 @@ Replicar una escritura
 
 Saber qué nodo está vivo
   & No hay que esperar a un nodo caído ni descartar uno que solo tardó.
-  & \ray\ Una llamada a un actor muerto falla al momento, y un nodo muerto
-    del todo desaparece del registro. \propio\ \textbf{Membresía}: vivo,
-    sospechoso o muerto, según las respuestas y el tiempo.
+  & \ray\ Una llamada a un actor que ya se sabe muerto falla al momento; una
+    que iba al proceso que murió tarda alrededor de un segundo en fallar,
+    aunque Ray ya lo haya reiniciado. Un nodo muerto del todo desaparece del
+    registro. \propio\ \textbf{Membresía}: vivo, sospechoso o muerto, según
+    las respuestas y el tiempo.
   & ¿Bastan los plazos de las llamadas, o hace falta un detector de fallos
     entre los nodos? \\
 \midrule
