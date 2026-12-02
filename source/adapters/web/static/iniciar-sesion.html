@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Iniciar sesión — Let'sTalk</title>
+  <link rel="stylesheet" href="/static/letstalk.css">
+  <script src="/static/letstalk.js"></script>
+</head>
+<body class="bg-light-background text-light-on-background dark:bg-dark-background dark:text-dark-on-background font-body">
+  <div class="min-h-screen flex flex-col justify-between p-gutter-xl">
+    <header class="flex items-center justify-between max-w-5xl w-full mx-auto">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="w-8 h-8 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">lock</span>
+        </span>
+        <span class="font-headline text-headline-md">Let'sTalk</span>
+      </div>
+      <button id="theme-toggle" type="button" aria-label="Cambiar a modo oscuro" class="inline-flex items-center justify-center w-9 h-9 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:focus-visible:outline-dark-primary">
+        <span id="theme-icon" class="material-symbols-outlined text-[18px]" aria-hidden="true">dark_mode</span>
+      </button>
+    </header>
+
+    <main class="flex-1 flex items-center justify-center py-section">
+      <section aria-labelledby="login-heading" class="w-full max-w-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-gutter-xl flex flex-col gap-gutter-lg">
+        <header class="flex flex-col gap-gutter-xs">
+          <h1 id="login-heading" class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+            Iniciar sesión
+          </h1>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
+            Introduce la contraseña para descifrar la cuenta guardada en este dispositivo.
+          </p>
+        </header>
+
+        <form id="login-form" class="flex flex-col gap-gutter-md" novalidate>
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Contraseña</span>
+            <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Tu contraseña local" aria-describedby="login-error" autofocus class="w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-outline dark:placeholder:text-dark-outline focus:border-light-primary dark:focus:border-dark-primary focus:ring-1 focus:ring-light-primary dark:focus:ring-dark-primary">
+            <span id="login-error" role="alert" class="hidden font-body text-body-sm text-light-error dark:text-dark-error"></span>
+          </label>
+
+          <div id="form-error" role="alert" class="hidden p-gutter-md rounded bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container font-body text-body-md"></div>
+
+          <button id="submit-button" type="submit" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg hover:opacity-90 disabled:opacity-60 disabled:cursor-wait focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:focus-visible:outline-dark-primary">
+            <span id="submit-spinner" class="hidden material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">progress_activity</span>
+            <span id="submit-label">Desbloquear</span>
+          </button>
+        </form>
+      </section>
+    </main>
+
+    <footer class="max-w-5xl w-full mx-auto text-center">
+      <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        Las claves privadas nunca salen de este dispositivo
+      </p>
+    </footer>
+  </div>
+
+  <script>
+    const form = document.getElementById('login-form');
+    const input = document.getElementById('login-password');
+    const fieldError = document.getElementById('login-error');
+    const formError = document.getElementById('form-error');
+    const button = document.getElementById('submit-button');
+    const spinner = document.getElementById('submit-spinner');
+    const label = document.getElementById('submit-label');
+
+    function clearErrors() {
+      fieldError.textContent = '';
+      fieldError.classList.add('hidden');
+      input.removeAttribute('aria-invalid');
+      formError.textContent = '';
+      formError.classList.add('hidden');
+    }
+
+    function showFieldError(message) {
+      fieldError.textContent = message;
+      fieldError.classList.remove('hidden');
+      input.setAttribute('aria-invalid', 'true');
+      input.select();
+    }
+
+    function showFormError(message) {
+      formError.textContent = message;
+      formError.classList.remove('hidden');
+    }
+
+    function busy(on) {
+      button.disabled = on;
+      button.setAttribute('aria-busy', on ? 'true' : 'false');
+      spinner.classList.toggle('hidden', !on);
+      label.textContent = on ? 'Descifrando tu cuenta…' : 'Desbloquear';
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      clearErrors();
+      const password = input.value;
+      if (!password) {
+        showFieldError('Escribe tu contraseña.');
+        return;
+      }
+      busy(true);
+      let response;
+      try {
+        response = await fetch('/api/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password }),
+        });
+      } catch (e) {
+        busy(false);
+        showFormError('No se pudo contactar con la aplicación. ¿Sigue en marcha?');
+        return;
+      }
+      if (response.ok) {
+        window.location.assign('/');
+        return;
+      }
+      const data = await response.json().catch(() => ({}));
+      busy(false);
+      if (response.status === 409) {  // the account is gone: create one
+        window.location.assign('/crear-cuenta');
+        return;
+      }
+      const message = data.message || 'No se pudo iniciar sesión.';
+      if (data.field === 'password') {
+        showFieldError(message);
+      } else {
+        showFormError(message);
+      }
+    });
+  </script>
+</body>
+</html>

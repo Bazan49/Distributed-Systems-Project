@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Perfil — Let'sTalk</title>
+  <link rel="stylesheet" href="/static/letstalk.css">
+  <script src="/static/letstalk.js"></script>
+</head>
+<body class="bg-light-background text-light-on-background dark:bg-dark-background dark:text-dark-on-background font-body">
+  <div class="min-h-screen grid grid-cols-1 md:grid-cols-[280px_1fr]">
+    <aside aria-label="Contactos y navegación" class="hidden md:flex min-h-screen border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex-col justify-between">
+      <div>
+        <header class="p-gutter-lg border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+          <a href="/conversaciones" class="flex items-center gap-gutter-sm" aria-label="Let'sTalk: volver a las conversaciones">
+            <span class="w-7 h-7 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified_user</span>
+            </span>
+            <span class="font-headline text-headline-md">Let'sTalk</span>
+          </a>
+          <div class="flex items-center gap-gutter-xs">
+            <button id="theme-toggle" type="button" aria-label="Cambiar a modo oscuro" class="inline-flex items-center justify-center w-8 h-8 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+              <span id="theme-icon" class="material-symbols-outlined text-[18px]" aria-hidden="true">dark_mode</span>
+            </button>
+            <a href="/perfil" aria-current="page" aria-label="Perfil" class="inline-flex items-center justify-center w-8 h-8 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">account_circle</span>
+            </a>
+          </div>
+        </header>
+        <div class="p-gutter-md grid grid-cols-2 gap-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
+          <a href="/anadir-contacto" class="inline-flex items-center justify-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-md hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">person_add</span>
+            <span>Añadir</span>
+          </a>
+          <a id="requests-link" href="/solicitudes" aria-label="Solicitudes" class="inline-flex items-center justify-center gap-1.5 px-gutter-sm py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-md hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+            <span>Solicitudes</span>
+            <span id="requests-badge" aria-hidden="true" class="hidden inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary font-label text-label-sm tabular-nums"></span>
+          </a>
+        </div>
+        <nav class="p-gutter-md">
+          <a href="/conversaciones" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container font-label text-label-md">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">forum</span>
+            <span>Conversaciones</span>
+          </a>
+        </nav>
+      </div>
+      <div class="p-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <a href="/contactos" class="flex items-center justify-between px-gutter-sm py-gutter-xs rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container font-label text-label-md">
+          <span>Todos los contactos</span>
+          <span id="contacts-count" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums"></span>
+        </a>
+      </div>
+    </aside>
+
+    <main class="min-h-screen p-gutter-xl bg-light-surface-container-lowest dark:bg-dark-surface">
+      <div class="max-w-2xl flex flex-col gap-gutter-xl">
+        <a href="/conversaciones" class="md:hidden inline-flex items-center gap-gutter-xs font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+          <span>Conversaciones</span>
+        </a>
+
+        <h1 class="font-headline text-headline-lg">Perfil</h1>
+
+        <section aria-label="Identidad local" class="rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-gutter-xl flex flex-col gap-gutter-lg">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg">
+            <div class="min-w-0">
+              <span class="block font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Alias</span>
+              <p id="alias" class="font-headline text-headline-md mt-1 break-words"></p>
+            </div>
+            <div class="min-w-0">
+              <span class="block font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Identificador</span>
+              <p id="user-id" class="font-mono text-mono-md mt-1 break-all"></p>
+            </div>
+          </div>
+
+          <div>
+            <span class="block font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Huella</span>
+            <p id="fingerprint" class="font-mono text-mono-lg mt-1 tracking-wider"></p>
+            <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">
+              Tus contactos pueden compararla en persona con la que ven de ti.
+            </p>
+          </div>
+
+          <div>
+            <span class="block font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Enlace de contacto</span>
+            <div class="flex flex-col sm:flex-row sm:items-center gap-gutter-sm mt-1">
+              <code id="link" class="flex-1 p-gutter-sm rounded bg-light-surface-container dark:bg-dark-surface-container-high font-mono text-mono-sm break-all select-all"></code>
+              <button id="copy-btn" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md shrink-0 hover:opacity-90">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">content_copy</span>
+                <span id="copy-label">Copiar</span>
+              </button>
+            </div>
+            <p id="copy-status" role="status" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">
+              Compártelo con quien quieras que te añada.
+            </p>
+          </div>
+        </section>
+
+        <section aria-labelledby="states-heading" class="rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container p-gutter-lg flex flex-col gap-gutter-sm">
+          <h2 id="states-heading" class="font-title text-title-md">Estados de entrega</h2>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
+            <strong>✓ (En los buzones):</strong> la red ha guardado el mensaje cifrado en buzones temporales hasta que el destinatario se conecte.
+          </p>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
+            <strong>✓✓ (Entregado):</strong> el mensaje ha llegado al dispositivo de tu contacto. No existen confirmaciones de lectura.
+          </p>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
+            <strong>Reloj (En cola):</strong> el mensaje sigue en tu dispositivo y se enviará solo en cuanto sea posible.
+            <strong>Aviso (No se pudo entregar):</strong> se agotaron los reintentos; si más tarde llega, pasará a ✓✓.
+          </p>
+        </section>
+
+        <div class="flex flex-col gap-gutter-sm items-start">
+          <button id="logout-btn" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded border border-light-error dark:border-dark-error text-light-error dark:text-dark-error font-label text-label-lg hover:bg-light-error-container dark:hover:bg-dark-error-container disabled:opacity-60">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
+            <span>Cerrar sesión</span>
+          </button>
+          <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Mientras la sesión esté cerrada, los mensajes que te envíen esperarán en tus buzones.
+          </p>
+          <p id="logout-error" role="alert" class="hidden font-body text-body-sm text-light-error dark:text-dark-error"></p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let link = '';
+
+    async function api(path, options) {
+      const response = await fetch(path, options);
+      if (response.status === 401) { window.location.assign('/'); throw new Error('sesión cerrada'); }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'Error');
+      return data;
+    }
+
+    // "a0a6 b5e0 2624 … 5cc2": two lines of five groups, easier to read aloud.
+    function showFingerprint(fingerprint) {
+      const groups = fingerprint.split(' ');
+      const half = Math.ceil(groups.length / 2);
+      const box = $('fingerprint');
+      box.replaceChildren(
+        document.createTextNode(groups.slice(0, half).join(' ')),
+        document.createElement('br'),
+        document.createTextNode(groups.slice(half).join(' ')),
+      );
+    }
+
+    async function load() {
+      const [profile, summary] = await Promise.all([api('/api/profile'), api('/api/conversations')]);
+      $('alias').textContent = profile.alias;
+      $('user-id').textContent = profile.user_id;
+      showFingerprint(profile.fingerprint);
+      link = profile.link;
+      $('link').textContent = link;
+
+      const badge = $('requests-badge');
+      badge.textContent = summary.pending_requests;
+      badge.classList.toggle('hidden', summary.pending_requests === 0);
+      $('requests-link').setAttribute('aria-label', `Solicitudes, ${summary.pending_requests} pendientes`);
+      $('contacts-count').textContent = summary.contacts;
+    }
+
+    $('copy-btn').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(link);
+        $('copy-label').textContent = 'Copiado';
+        $('copy-status').textContent = 'Enlace copiado. Pégalo en un mensaje para la otra persona.';
+        setTimeout(() => { $('copy-label').textContent = 'Copiar'; }, 1800);
+      } catch (e) {
+        // No clipboard access: select it so it can be copied by hand.
+        window.getSelection().selectAllChildren($('link'));
+        $('copy-status').textContent = 'No se pudo copiar solo: el enlace está seleccionado, cópialo con Ctrl+C.';
+      }
+    });
+
+    $('logout-btn').addEventListener('click', async () => {
+      $('logout-btn').disabled = true;
+      try {
+        await api('/api/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        window.location.assign('/');
+      } catch (e) {
+        $('logout-btn').disabled = false;
+        $('logout-error').textContent = e.message || 'No se pudo cerrar la sesión.';
+        $('logout-error').classList.remove('hidden');
+      }
+    });
+
+    load();
+  </script>
+</body>
+</html>
