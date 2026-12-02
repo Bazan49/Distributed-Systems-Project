@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Contactos — Let'sTalk</title>
+  <link rel="stylesheet" href="/static/letstalk.css">
+  <script src="/static/letstalk.js"></script>
+</head>
+<body class="bg-light-background text-light-on-background dark:bg-dark-background dark:text-dark-on-background font-body">
+  <div class="min-h-screen grid grid-cols-1 md:grid-cols-[280px_1fr]">
+    <aside aria-label="Contactos y navegación" class="hidden md:flex min-h-screen border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex-col justify-between">
+      <div>
+        <header class="p-gutter-lg border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+          <a href="/conversaciones" class="flex items-center gap-gutter-sm" aria-label="Let'sTalk: volver a las conversaciones">
+            <span class="w-7 h-7 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified_user</span>
+            </span>
+            <span class="font-headline text-headline-md">Let'sTalk</span>
+          </a>
+          <div class="flex items-center gap-gutter-xs">
+            <button id="theme-toggle" type="button" aria-label="Cambiar a modo oscuro" class="inline-flex items-center justify-center w-8 h-8 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+              <span id="theme-icon" class="material-symbols-outlined text-[18px]" aria-hidden="true">dark_mode</span>
+            </button>
+            <a href="/perfil" aria-label="Abrir perfil" class="inline-flex items-center justify-center w-8 h-8 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">account_circle</span>
+            </a>
+          </div>
+        </header>
+        <div class="p-gutter-md grid grid-cols-2 gap-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
+          <a href="/anadir-contacto" class="inline-flex items-center justify-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-md hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">person_add</span>
+            <span>Añadir</span>
+          </a>
+          <a id="requests-link" href="/solicitudes" aria-label="Solicitudes" class="inline-flex items-center justify-center gap-1.5 px-gutter-sm py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-md hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+            <span>Solicitudes</span>
+            <span id="requests-badge" aria-hidden="true" class="hidden inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary font-label text-label-sm tabular-nums"></span>
+          </a>
+        </div>
+        <nav class="p-gutter-md">
+          <a href="/conversaciones" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container font-label text-label-md">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">forum</span>
+            <span>Conversaciones</span>
+          </a>
+        </nav>
+      </div>
+      <div class="p-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <a href="/contactos" aria-current="page" class="flex items-center justify-between px-gutter-sm py-gutter-xs rounded bg-light-surface-container-highest dark:bg-dark-surface-container-highest font-label text-label-md">
+          <span>Todos los contactos</span>
+          <span id="contacts-count" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums"></span>
+        </a>
+      </div>
+    </aside>
+
+    <main class="min-h-screen p-gutter-xl bg-light-surface-container-lowest dark:bg-dark-surface">
+      <div class="max-w-3xl flex flex-col gap-gutter-lg">
+        <a href="/conversaciones" class="md:hidden inline-flex items-center gap-gutter-xs font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+          <span>Conversaciones</span>
+        </a>
+
+        <header class="flex items-center justify-between flex-wrap gap-gutter-md">
+          <h1 class="font-headline text-headline-lg">Contactos</h1>
+          <div role="group" aria-label="Filtrar por estado" class="flex flex-wrap gap-gutter-xs">
+            <button type="button" data-filter="all" aria-pressed="true" class="filter-btn">Todos</button>
+            <button type="button" data-filter="active" aria-pressed="false" class="filter-btn">Activos</button>
+            <button type="button" data-filter="incoming_request" aria-pressed="false" class="filter-btn">Recibidas</button>
+            <button type="button" data-filter="outgoing_request" aria-pressed="false" class="filter-btn">Enviadas</button>
+          </div>
+        </header>
+
+        <div id="status" role="status" class="hidden p-gutter-md rounded border font-body text-body-md border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container"></div>
+
+        <div id="contacts-list" class="flex flex-col gap-gutter-sm"></div>
+        <p id="empty" class="hidden font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant"></p>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const STATE = {
+      active: { label: 'Activo', badge: 'bg-light-surface-container-high dark:bg-dark-surface-container-high' },
+      incoming_request: { label: 'Recibida', badge: 'bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container' },
+      outgoing_request: { label: 'Enviada', badge: 'bg-light-surface-container-high dark:bg-dark-surface-container-high' },
+    };
+    // What "Eliminar" really does, said before doing it.
+    const CONFIRM = {
+      active: (a) => `¿Eliminar a ${a} de tus contactos? No se le avisa. Los mensajes que ya tienes se quedan en este dispositivo, pero lo que te envíe a partir de ahora no te llegará.`,
+      incoming_request: (a) => `¿Descartar la solicitud de ${a}? No se le avisa, y podrá volver a pedirlo.`,
+      outgoing_request: (a) => `¿Cancelar la solicitud que enviaste a ${a}? No se le avisa: si la acepta más tarde, tú no la tendrás como contacto ni podrás escribirle hasta que vuelvas a añadirla.`,
+    };
+    const DONE = {
+      active: (a) => `${a} ya no es tu contacto.`,
+      incoming_request: (a) => `Solicitud de ${a} descartada.`,
+      outgoing_request: (a) => `Solicitud a ${a} cancelada.`,
+    };
+    const EMPTY = {
+      all: 'Aún no tienes contactos. Usa «Añadir» y pega el enlace de contacto de alguien.',
+      active: 'No tienes contactos activos.',
+      incoming_request: 'No tienes solicitudes recibidas.',
+      outgoing_request: 'No tienes solicitudes enviadas pendientes.',
+    };
+    const FILTER_ON = 'filter-btn px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md';
+    const FILTER_OFF = 'filter-btn px-gutter-md py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high';
+    let filter = 'all';
+    let contacts = [];
+    let reloadLater = false;  // a change arrived while a confirmation was open
+
+    // Text from other users always goes in as text, never as HTML.
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    async function api(path, options) {
+      const response = await fetch(path, options);
+      if (response.status === 401) { window.location.assign('/'); throw new Error('sesión cerrada'); }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'Error');
+      return data;
+    }
+
+    function status(message) {
+      $('status').textContent = message;
+      $('status').classList.toggle('hidden', !message);
+    }
+
+    function card(contact) {
+      const state = STATE[contact.state];
+      const id = encodeURIComponent(contact.user_id);
+      const item = el('article', 'rounded border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col gap-gutter-md');
+      const row = el('div', 'flex items-center justify-between gap-gutter-md flex-wrap');
+      const who = el('div', 'min-w-0');
+      const title = el('div', 'flex items-center gap-gutter-sm');
+      title.append(
+        el('h2', 'font-title text-title-md truncate', contact.alias),
+        el('span', `shrink-0 px-gutter-sm py-0.5 rounded-sm font-label text-label-sm ${state.badge}`, state.label),
+      );
+      who.append(title, el('p', 'font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1 break-all', contact.fingerprint));
+
+      const actions = el('div', 'flex items-center gap-gutter-sm');
+      if (contact.state === 'active') {
+        const chat = el('a', 'px-gutter-md py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high', 'Escribir');
+        chat.href = `/conversaciones#${id}`;
+        actions.append(chat);
+      }
+      if (contact.state === 'incoming_request') {
+        const answer = el('a', 'px-gutter-md py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high', 'Responder');
+        answer.href = '/solicitudes';
+        actions.append(answer);
+      }
+      const fingerprint = el('a', 'px-gutter-md py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high', 'Ver huella');
+      fingerprint.href = `/contactos/${id}`;
+      const remove = el('button', 'px-gutter-md py-gutter-xs rounded border border-light-error dark:border-dark-error text-light-error dark:text-dark-error font-label text-label-md hover:bg-light-error-container dark:hover:bg-dark-error-container', 'Eliminar');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', `Eliminar a ${contact.alias}`);
+      actions.append(fingerprint, remove);
+      row.append(who, actions);
+      item.append(row);
+
+      // The confirmation opens inside the card: it is clear who is affected.
+      remove.addEventListener('click', () => {
+        if (item.querySelector('[role=alertdialog]')) return;
+        const box = el('div', 'rounded border border-light-error dark:border-dark-error bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container p-gutter-md flex items-center justify-between gap-gutter-md flex-wrap');
+        box.setAttribute('role', 'alertdialog');
+        const question = el('p', 'font-body text-body-md flex-1 min-w-[16rem]', CONFIRM[contact.state](contact.alias));
+        question.id = `confirm-${contact.user_id}`;
+        box.setAttribute('aria-labelledby', question.id);
+        const yes = el('button', 'px-gutter-md py-gutter-xs rounded bg-light-error text-light-on-error dark:bg-dark-error dark:text-dark-on-error font-label text-label-md disabled:opacity-60', 'Confirmar');
+        const no = el('button', 'px-gutter-md py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface font-label text-label-md', 'Cancelar');
+        yes.type = no.type = 'button';
+        const buttons = el('div', 'flex items-center gap-gutter-sm');
+        buttons.append(yes, no);
+        box.append(question, buttons);
+        item.append(box);
+        no.focus();
+        no.addEventListener('click', () => {
+          box.remove();
+          remove.focus();
+          if (reloadLater) load();
+        });
+        yes.addEventListener('click', async () => {
+          yes.disabled = no.disabled = true;
+          try {
+            await api(`/api/contacts/${id}/remove`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+            status(DONE[contact.state](contact.alias));
+          } catch (e) {
+            status(e.message || 'No se pudo eliminar.');
+          }
+          await load();
+        });
+      });
+      return item;
+    }
+
+    function render() {
+      document.querySelectorAll('.filter-btn').forEach((b) => {
+        const on = b.dataset.filter === filter;
+        b.className = on ? FILTER_ON : FILTER_OFF;
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      const shown = contacts.filter((c) => filter === 'all' || c.state === filter);
+      $('contacts-list').replaceChildren(...shown.map(card));
+      $('empty').textContent = EMPTY[filter];
+      $('empty').classList.toggle('hidden', shown.length > 0);
+    }
+
+    async function load() {
+      reloadLater = false;
+      const [list, summary] = await Promise.all([api('/api/contacts'), api('/api/conversations')]);
+      contacts = list.contacts;
+      render();
+      const badge = $('requests-badge');
+      badge.textContent = summary.pending_requests;
+      badge.classList.toggle('hidden', summary.pending_requests === 0);
+      $('requests-link').setAttribute('aria-label', `Solicitudes, ${summary.pending_requests} pendientes`);
+      $('contacts-count').textContent = summary.contacts;
+    }
+
+    document.querySelectorAll('.filter-btn').forEach((b) => {
+      b.addEventListener('click', () => { filter = b.dataset.filter; render(); });
+    });
+
+    // New requests, or a request accepted by the other side, show up by itself.
+    async function watchChanges() {
+      let version = (await api('/api/changes?after=-1&timeout=0')).version;
+      for (;;) {
+        try {
+          const latest = (await api(`/api/changes?after=${version}&timeout=25`)).version;
+          if (latest !== version) {
+            version = latest;
+            // Do not redraw under an open confirmation: reload when it closes.
+            if (document.querySelector('[role=alertdialog]')) reloadLater = true;
+            else await load();
+          }
+        } catch (e) {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+        }
+      }
+    }
+
+    load().then(watchChanges);
+  </script>
+</body>
+</html>

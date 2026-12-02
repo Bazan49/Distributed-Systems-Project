@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Añadir contacto — Let'sTalk</title>
+  <link rel="stylesheet" href="/static/letstalk.css">
+  <script src="/static/letstalk.js"></script>
+</head>
+<body class="bg-light-background text-light-on-background dark:bg-dark-background dark:text-dark-on-background font-body">
+  <div class="min-h-screen grid grid-cols-1 md:grid-cols-[280px_1fr]">
+    <aside aria-label="Contactos y navegación" class="hidden md:flex min-h-screen border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex-col justify-between">
+      <div>
+        <header class="p-gutter-lg border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+          <a href="/conversaciones" class="flex items-center gap-gutter-sm" aria-label="Let'sTalk: volver a las conversaciones">
+            <span class="w-7 h-7 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified_user</span>
+            </span>
+            <span class="font-headline text-headline-md">Let'sTalk</span>
+          </a>
+          <div class="flex items-center gap-gutter-xs">
+            <button id="theme-toggle" type="button" aria-label="Cambiar a modo oscuro" class="inline-flex items-center justify-center w-8 h-8 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+              <span id="theme-icon" class="material-symbols-outlined text-[18px]" aria-hidden="true">dark_mode</span>
+            </button>
+            <a href="/perfil" aria-label="Abrir perfil" class="inline-flex items-center justify-center w-8 h-8 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">account_circle</span>
+            </a>
+          </div>
+        </header>
+        <div class="p-gutter-md grid grid-cols-2 gap-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
+          <a href="/anadir-contacto" aria-current="page" class="inline-flex items-center justify-center gap-1 px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">person_add</span>
+            <span>Añadir</span>
+          </a>
+          <a id="requests-link" href="/solicitudes" aria-label="Solicitudes" class="inline-flex items-center justify-center gap-1.5 px-gutter-sm py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-md hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+            <span>Solicitudes</span>
+            <span id="requests-badge" aria-hidden="true" class="hidden inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary font-label text-label-sm tabular-nums"></span>
+          </a>
+        </div>
+        <nav class="p-gutter-md">
+          <a href="/conversaciones" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container font-label text-label-md">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">forum</span>
+            <span>Conversaciones</span>
+          </a>
+        </nav>
+      </div>
+      <div class="p-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <a href="/contactos" class="flex items-center justify-between px-gutter-sm py-gutter-xs rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container font-label text-label-md">
+          <span>Todos los contactos</span>
+          <span id="contacts-count" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums"></span>
+        </a>
+      </div>
+    </aside>
+
+    <main class="min-h-screen p-gutter-xl bg-light-surface-container-lowest dark:bg-dark-surface">
+      <div class="max-w-xl flex flex-col gap-gutter-xl">
+        <a href="/conversaciones" class="md:hidden inline-flex items-center gap-gutter-xs font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+          <span>Conversaciones</span>
+        </a>
+
+        <header class="flex flex-col gap-gutter-xs">
+          <h1 class="font-headline text-headline-lg">Añadir contacto</h1>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
+            Pega el enlace de contacto que te haya compartido la otra persona. La conversación comenzará cuando acepte la solicitud.
+          </p>
+        </header>
+
+        <form id="add-form" class="flex flex-col gap-gutter-md" novalidate>
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md">Enlace de contacto</span>
+            <div class="relative flex items-center">
+              <span aria-hidden="true" class="material-symbols-outlined text-[18px] text-light-outline dark:text-dark-outline absolute left-3 pointer-events-none">link</span>
+              <input id="link-input" name="link" type="text" autocomplete="off" spellcheck="false" autofocus placeholder="p08:contact:..." aria-describedby="link-hint link-error" class="w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest pl-9 pr-gutter-md py-gutter-sm font-mono text-mono-sm focus:border-light-primary dark:focus:border-dark-primary focus:ring-1 focus:ring-light-primary dark:focus:ring-dark-primary">
+            </div>
+            <span id="link-hint" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Debe comenzar por <code class="font-mono">p08:contact:</code> y no ser tu propio enlace.
+            </span>
+            <span id="link-error" role="alert" class="hidden font-body text-body-sm text-light-error dark:text-dark-error"></span>
+          </label>
+
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <button id="submit-button" type="submit" class="inline-flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg hover:opacity-90 disabled:opacity-60 disabled:cursor-wait">
+              <span id="submit-spinner" class="hidden material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">progress_activity</span>
+              <span>Enviar solicitud</span>
+            </button>
+          </div>
+        </form>
+
+        <div id="result-banner" role="status" class="hidden p-gutter-md rounded border flex flex-col gap-gutter-sm">
+          <p id="result-text" class="font-body text-body-md"></p>
+          <dl id="result-contact" class="hidden flex flex-col gap-1">
+            <div class="flex gap-gutter-sm"><dt class="font-label text-label-md">Contacto:</dt><dd id="result-alias" class="font-body text-body-md"></dd></div>
+            <div class="flex flex-col"><dt class="font-label text-label-md">Huella:</dt><dd id="result-fingerprint" class="font-mono text-mono-sm break-all"></dd></div>
+          </dl>
+          <p id="result-warning" class="hidden font-body text-body-sm text-warning dark:text-dark-secondary"></p>
+          <a id="result-link" href="#" class="hidden self-start inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md hover:opacity-90">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">chat</span>
+            <span>Abrir conversación</span>
+          </a>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const input = $('link-input');
+    const MESSAGES = {
+      request_sent: 'Solicitud enviada. Aparecerá como contacto activo cuando la otra persona la acepte.',
+      already_requested: 'Ya habías enviado una solicitud a esta persona y sigue pendiente de respuesta.',
+      accepted: 'Tenía una solicitud suya pendiente: acabáis de quedar conectados como contactos activos.',
+      already_contact: 'Esta persona ya forma parte de tu lista de contactos activos.',
+    };
+    const OK_STYLE = 'p-gutter-md rounded border flex flex-col gap-gutter-sm border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface';
+    const ERROR_STYLE = 'p-gutter-md rounded border flex flex-col gap-gutter-sm border-light-error dark:border-dark-error bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container';
+
+    async function api(path, options) {
+      const response = await fetch(path, options);
+      if (response.status === 401) { window.location.assign('/'); throw new Error('sesión cerrada'); }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const error = new Error(data.message || 'Error');
+        error.field = data.field;
+        throw error;
+      }
+      return data;
+    }
+
+    async function loadSidebar() {
+      const data = await api('/api/conversations');
+      const badge = $('requests-badge');
+      badge.textContent = data.pending_requests;
+      badge.classList.toggle('hidden', data.pending_requests === 0);
+      $('requests-link').setAttribute('aria-label', `Solicitudes, ${data.pending_requests} pendientes`);
+      $('contacts-count').textContent = data.contacts;
+    }
+
+    function busy(on) {
+      $('submit-button').disabled = on;
+      $('submit-spinner').classList.toggle('hidden', !on);
+    }
+
+    function clear() {
+      $('link-error').classList.add('hidden');
+      input.removeAttribute('aria-invalid');
+      $('result-banner').classList.add('hidden');
+    }
+
+    function showError(message) {
+      $('link-error').textContent = message;
+      $('link-error').classList.remove('hidden');
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+    }
+
+    function showGeneralError(message) {
+      const banner = $('result-banner');
+      banner.className = ERROR_STYLE;
+      $('result-text').textContent = message;
+      for (const id of ['result-contact', 'result-warning', 'result-link']) $(id).classList.add('hidden');
+    }
+
+    function showOutcome(data) {
+      const banner = $('result-banner');
+      banner.className = OK_STYLE;
+      $('result-text').textContent = MESSAGES[data.outcome] || 'Hecho.';
+      // Who it is: alias and fingerprint, to compare with the other person.
+      $('result-alias').textContent = data.contact.alias;
+      $('result-fingerprint').textContent = data.contact.fingerprint;
+      $('result-contact').classList.remove('hidden');
+      const lookAlikes = data.contact.look_alikes;
+      $('result-warning').textContent = lookAlikes.length
+        ? 'Ya tienes otro contacto con este alias. Compara la huella en persona para saber quién es quién.'
+        : '';
+      $('result-warning').classList.toggle('hidden', lookAlikes.length === 0);
+      // An active contact can be written to right away.
+      const active = data.contact.state === 'active';
+      $('result-link').href = `/conversaciones#${encodeURIComponent(data.contact.user_id)}`;
+      $('result-link').classList.toggle('hidden', !active);
+    }
+
+    $('add-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      clear();
+      const link = input.value.trim();
+      if (!link.startsWith('p08:contact:')) {
+        showError('El enlace debe comenzar por «p08:contact:».');
+        return;
+      }
+      busy(true);
+      try {
+        const data = await api('/api/contacts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ link }),
+        });
+        showOutcome(data);
+        input.value = '';
+        loadSidebar().catch(() => {});
+      } catch (e) {
+        if (e.field === 'link') {
+          showError(e.message);
+        } else {
+          showGeneralError(e.message === 'Failed to fetch'
+            ? 'No se pudo contactar con la aplicación. ¿Sigue en marcha?'
+            : e.message);
+        }
+      } finally {
+        busy(false);
+      }
+    });
+
+    loadSidebar().catch(() => {});
+  </script>
+</body>
+</html>

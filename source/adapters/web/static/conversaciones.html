@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Conversaciones — Let'sTalk</title>
+  <link rel="stylesheet" href="/static/letstalk.css">
+  <script src="/static/letstalk.js"></script>
+</head>
+<body class="bg-light-background text-light-on-background dark:bg-dark-background dark:text-dark-on-background font-body">
+  <div class="h-screen grid grid-cols-1 md:grid-cols-[280px_1fr]">
+    <!-- Barra lateral -->
+    <aside id="sidebar" aria-label="Contactos y navegación" class="h-screen min-h-0 border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex flex-col">
+      <header class="p-gutter-lg border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="w-7 h-7 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified_user</span>
+          </span>
+          <span class="font-headline text-headline-md">Let'sTalk</span>
+        </div>
+        <div class="flex items-center gap-gutter-xs">
+          <button id="theme-toggle" type="button" aria-label="Cambiar a modo oscuro" class="inline-flex items-center justify-center w-8 h-8 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+            <span id="theme-icon" class="material-symbols-outlined text-[18px]" aria-hidden="true">dark_mode</span>
+          </button>
+          <a href="/perfil" aria-label="Abrir perfil" class="inline-flex items-center justify-center w-8 h-8 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">account_circle</span>
+          </a>
+        </div>
+      </header>
+
+      <div class="p-gutter-md grid grid-cols-2 gap-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
+        <a href="/anadir-contacto" class="inline-flex items-center justify-center gap-1 px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md hover:opacity-90">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">person_add</span>
+          <span>Añadir</span>
+        </a>
+        <a id="requests-link" href="/solicitudes" aria-label="Solicitudes" class="inline-flex items-center justify-center gap-1.5 px-gutter-sm py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface font-label text-label-md hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+          <span>Solicitudes</span>
+          <span id="requests-badge" aria-hidden="true" class="hidden inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary font-label text-label-sm tabular-nums"></span>
+        </a>
+      </div>
+
+      <nav id="conversation-list" aria-label="Conversaciones activas" class="flex-1 min-h-0 overflow-y-auto p-gutter-sm flex flex-col gap-1"></nav>
+      <p id="no-contacts" class="hidden flex-1 p-gutter-lg font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        Aún no tienes contactos. Pulsa «Añadir» y pega el enlace de contacto de alguien.
+      </p>
+
+      <div class="p-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <a href="/contactos" class="flex items-center justify-between px-gutter-sm py-gutter-xs rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container font-label text-label-md text-light-on-surface dark:text-dark-on-surface">
+          <span>Todos los contactos</span>
+          <span id="contacts-count" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums"></span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Panel derecho: la conversación -->
+    <main id="main-panel" class="hidden md:flex h-screen min-h-0 flex-col bg-light-surface-container-lowest dark:bg-dark-surface">
+      <div id="empty-state" class="flex-1 flex items-center justify-center p-gutter-xl text-center">
+        <div class="max-w-sm flex flex-col items-center gap-gutter-md">
+          <span class="material-symbols-outlined text-[36px] text-light-outline dark:text-dark-outline" aria-hidden="true">forum</span>
+          <p class="font-body text-body-lg text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Elige una conversación o añade un contacto
+          </p>
+        </div>
+      </div>
+
+      <div id="chat-panel" class="hidden flex-1 min-h-0 flex flex-col">
+        <header class="p-gutter-lg border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-gutter-md">
+          <div class="flex items-center gap-gutter-md min-w-0">
+            <a href="#" id="back-link" aria-label="Volver a las conversaciones" class="md:hidden inline-flex items-center justify-center w-8 h-8 rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_back</span>
+            </a>
+            <span id="chat-avatar" aria-hidden="true" class="w-9 h-9 rounded-full bg-light-primary-container text-light-on-primary-container dark:bg-dark-primary-container dark:text-dark-on-primary-container flex items-center justify-center font-title text-title-md shrink-0"></span>
+            <div class="min-w-0">
+              <h1 id="chat-alias" class="font-headline text-headline-md truncate"></h1>
+            </div>
+          </div>
+          <a id="verify-link" href="#" class="shrink-0 inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-md hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">fingerprint</span>
+            <span>Verificar huella</span>
+          </a>
+        </header>
+
+        <section id="message-list" aria-label="Historial de conversación" aria-live="polite" class="flex-1 min-h-0 p-gutter-xl flex flex-col gap-gutter-md overflow-y-auto"></section>
+
+        <footer class="p-gutter-lg border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface">
+          <p id="send-error" role="alert" class="hidden mb-gutter-sm font-body text-body-sm text-light-error dark:text-dark-error"></p>
+          <div class="flex items-end gap-gutter-sm">
+            <textarea id="composer" rows="2" aria-label="Escribir mensaje" placeholder="Escribe un mensaje cifrado… (Enter para enviar, Mayús+Enter para saltar de línea)" class="flex-1 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-outline dark:placeholder:text-dark-outline focus:border-light-primary dark:focus:border-dark-primary focus:ring-1 focus:ring-light-primary dark:focus:ring-dark-primary resize-none"></textarea>
+            <button id="send-btn" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg hover:opacity-90 disabled:bg-light-surface-container-high disabled:text-light-on-surface-variant dark:disabled:bg-dark-surface-container-high dark:disabled:text-dark-on-surface-variant">
+              <span>Enviar</span>
+            </button>
+          </div>
+          <p id="byte-counter" class="hidden mt-1 font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums"></p>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const MAX_BYTES = 16384;
+    const WARN_BYTES = 12288;
+    const STATUS = {
+      queued: { icon: 'schedule', text: 'En cola: se enviará solo' },
+      accepted: { icon: 'check', text: 'En los buzones: la red lo guarda' },
+      delivered: { icon: 'done_all', text: 'Entregado en su dispositivo' },
+      expired: { icon: 'warning', text: 'No se pudo entregar' },
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const list = $('message-list');
+    const composer = $('composer');
+    const sendBtn = $('send-btn');
+    let current = null;        // user_id of the open conversation
+    let currentAlias = '';
+    let sending = false;
+
+    // ---- small helpers: everything that comes from other users is set as
+    // text (textContent), never as HTML, so a message cannot inject code ----
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+    function icon(name, size) {
+      const node = el('span', `material-symbols-outlined text-[${size}px]`, name);
+      node.setAttribute('aria-hidden', 'true');
+      return node;
+    }
+    function initial(alias) { return ([...alias.trim()][0] || '?').toUpperCase(); }
+    function when(ms) {
+      const d = new Date(ms);
+      const now = new Date();
+      const time = d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+      const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+      const days = Math.round((day(now) - day(d)) / 86400000);
+      if (days === 0) return time;
+      if (days === 1) return `Ayer ${time}`;
+      return `${d.toLocaleDateString('es', { day: '2-digit', month: '2-digit' })} ${time}`;
+    }
+
+    async function api(path, options) {
+      const response = await fetch(path, options);
+      if (response.status === 401) {  // the session closed: back to the start
+        window.location.assign('/');
+        throw new Error('sesión cerrada');
+      }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const error = new Error(data.message || 'Error');
+        error.status = response.status;
+        error.field = data.field;
+        throw error;
+      }
+      return data;
+    }
+
+    // ---- the sidebar ----
+    function preview(last) {
+      if (!last) return 'Sin mensajes todavía';
+      if (last.kind === 'missing') return 'Falta un mensaje';
+      return last.kind === 'sent' ? `Tú: ${last.body}` : last.body;
+    }
+
+    async function loadSidebar() {
+      const data = await api('/api/conversations');
+      const nav = $('conversation-list');
+      nav.replaceChildren();
+      for (const c of data.conversations) {
+        const row = el('button', 'w-full text-left p-gutter-sm rounded flex items-center gap-gutter-md');
+        row.type = 'button';
+        const selected = c.user_id === current;
+        row.className += selected
+          ? ' bg-light-surface-container-highest dark:bg-dark-surface-container-highest'
+          : ' hover:bg-light-surface-container dark:hover:bg-dark-surface-container';
+        if (selected) row.setAttribute('aria-current', 'true');
+        const avatar = el('span', 'w-9 h-9 rounded-full bg-light-primary-container text-light-on-primary-container dark:bg-dark-primary-container dark:text-dark-on-primary-container flex items-center justify-center font-title text-title-md shrink-0', initial(c.alias));
+        avatar.setAttribute('aria-hidden', 'true');
+        const text = el('span', 'min-w-0 flex-1');
+        text.append(
+          el('span', 'block font-title text-title-md truncate', c.alias),
+          el('span', 'block font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate', preview(c.last)),
+        );
+        row.append(avatar, text);
+        row.addEventListener('click', () => { window.location.hash = c.user_id; });
+        nav.append(row);
+      }
+      const none = data.conversations.length === 0;
+      nav.classList.toggle('hidden', none);
+      $('no-contacts').classList.toggle('hidden', !none);
+
+      const badge = $('requests-badge');
+      badge.textContent = data.pending_requests;
+      badge.classList.toggle('hidden', data.pending_requests === 0);
+      $('requests-link').setAttribute('aria-label', `Solicitudes, ${data.pending_requests} pendientes`);
+      $('contacts-count').textContent = data.contacts;
+    }
+
+    // ---- the conversation ----
+    function bubble(entry) {
+      if (entry.kind === 'missing') {
+        return el('p', 'text-center font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant py-gutter-xs',
+          `Falta un mensaje de ${currentAlias}; aparecerá cuando llegue`);
+      }
+      const sent = entry.kind === 'sent';
+      const failed = entry.status === 'expired';
+      const wrap = el('div', `${sent ? 'self-end items-end' : 'self-start items-start'} max-w-xl flex flex-col`);
+      let colors = 'rounded-bl-xs bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface';
+      if (sent) {
+        colors = failed
+          ? 'rounded-br-xs bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container border border-light-error dark:border-dark-error'
+          : 'rounded-br-xs bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary';
+      }
+      const box = el('div', `px-gutter-md py-gutter-sm rounded-lg ${colors}`);
+      box.append(el('p', 'font-body text-body-md text-pretty whitespace-pre-wrap break-words', entry.body));
+      const meta = el('div', `mt-1 flex items-center justify-end gap-1.5 ${sent && !failed ? 'opacity-90' : ''}`);
+      meta.append(el('span', `font-body text-body-sm tabular-nums ${sent ? '' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'}`, when(entry.sent_at_ms)));
+      if (sent && STATUS[entry.status]) {
+        const s = STATUS[entry.status];
+        const mark = el('span', 'inline-flex items-center');
+        mark.title = s.text;
+        mark.setAttribute('aria-label', s.text);
+        mark.append(icon(s.icon, 15));
+        meta.append(mark);
+      }
+      box.append(meta);
+      wrap.append(box);
+      return wrap;
+    }
+
+    function showPanel(open) {
+      $('empty-state').classList.toggle('hidden', open);
+      $('chat-panel').classList.toggle('hidden', !open);
+      // On a phone, only one column fits: the list or the conversation.
+      $('sidebar').classList.toggle('hidden', open);
+      $('sidebar').classList.add('md:flex');
+      $('main-panel').classList.toggle('hidden', !open);
+      $('main-panel').classList.toggle('flex', open);  // fill the screen height
+    }
+
+    async function loadConversation(keepPosition) {
+      if (!current) return;
+      const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+      let data;
+      try {
+        data = await api(`/api/conversations/${encodeURIComponent(current)}`);
+      } catch (e) {
+        if (e.status === 404) { window.location.hash = ''; return; }
+        throw e;
+      }
+      currentAlias = data.contact.alias;
+      $('chat-avatar').textContent = initial(currentAlias);
+      $('chat-alias').textContent = currentAlias;
+      $('verify-link').href = `/contactos/${encodeURIComponent(current)}`;
+      composer.setAttribute('aria-label', `Escribir mensaje para ${currentAlias}`);
+      list.replaceChildren(...data.entries.map(bubble));
+      if (data.entries.length === 0) {
+        list.append(el('p', 'm-auto font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant', 'Todavía no hay mensajes. Escribe el primero.'));
+      }
+      if (!keepPosition || nearBottom) list.scrollTop = list.scrollHeight;
+    }
+
+    async function openFromHash() {
+      const id = decodeURIComponent(window.location.hash.slice(1));
+      current = id || null;
+      showPanel(current !== null);
+      $('send-error').classList.add('hidden');
+      await Promise.all([loadSidebar(), loadConversation(false)]);
+      if (current) composer.focus();
+    }
+
+    // ---- sending ----
+    function updateComposer() {
+      const bytes = new TextEncoder().encode(composer.value).length;
+      const counter = $('byte-counter');
+      counter.classList.toggle('hidden', bytes < WARN_BYTES);
+      counter.textContent = `${bytes} / ${MAX_BYTES} bytes`;
+      sendBtn.disabled = sending || !composer.value.trim() || bytes > MAX_BYTES;
+    }
+
+    async function sendMessage() {
+      const text = composer.value;
+      if (sendBtn.disabled || !current) return;
+      sending = true;
+      updateComposer();
+      $('send-error').classList.add('hidden');
+      try {
+        await api(`/api/conversations/${encodeURIComponent(current)}/messages`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ body: text }),
+        });
+        composer.value = '';
+        await Promise.all([loadConversation(false), loadSidebar()]);
+      } catch (e) {
+        $('send-error').textContent = e.message || 'No se pudo enviar.';
+        $('send-error').classList.remove('hidden');
+      } finally {
+        sending = false;
+        updateComposer();
+        composer.focus();
+      }
+    }
+
+    composer.addEventListener('input', updateComposer);
+    composer.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+    sendBtn.addEventListener('click', sendMessage);
+    $('back-link').addEventListener('click', (e) => { e.preventDefault(); window.location.hash = ''; });
+    window.addEventListener('hashchange', openFromHash);
+
+    // ---- live updates: wait for changes in a loop, then refresh ----
+    async function watchChanges() {
+      let version = (await api('/api/changes?after=-1&timeout=0')).version;
+      for (;;) {
+        try {
+          const latest = (await api(`/api/changes?after=${version}&timeout=25`)).version;
+          if (latest !== version) {
+            version = latest;
+            await Promise.all([loadSidebar(), loadConversation(true)]);
+          }
+        } catch (e) {
+          await new Promise((resolve) => setTimeout(resolve, 2000));  // try again
+        }
+      }
+    }
+
+    updateComposer();
+    openFromHash().then(watchChanges);
+  </script>
+</body>
+</html>

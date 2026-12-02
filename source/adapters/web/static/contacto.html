@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Detalle de contacto — Let'sTalk</title>
+  <link rel="stylesheet" href="/static/letstalk.css">
+  <script src="/static/letstalk.js"></script>
+</head>
+<body class="bg-light-background text-light-on-background dark:bg-dark-background dark:text-dark-on-background font-body">
+  <div class="min-h-screen grid grid-cols-1 md:grid-cols-[280px_1fr]">
+    <aside aria-label="Contactos y navegación" class="hidden md:flex min-h-screen border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex-col justify-between">
+      <div>
+        <header class="p-gutter-lg border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+          <a href="/conversaciones" class="flex items-center gap-gutter-sm" aria-label="Let'sTalk: volver a las conversaciones">
+            <span class="w-7 h-7 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified_user</span>
+            </span>
+            <span class="font-headline text-headline-md">Let'sTalk</span>
+          </a>
+          <div class="flex items-center gap-gutter-xs">
+            <button id="theme-toggle" type="button" aria-label="Cambiar a modo oscuro" class="inline-flex items-center justify-center w-8 h-8 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+              <span id="theme-icon" class="material-symbols-outlined text-[18px]" aria-hidden="true">dark_mode</span>
+            </button>
+            <a href="/perfil" aria-label="Abrir perfil" class="inline-flex items-center justify-center w-8 h-8 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">account_circle</span>
+            </a>
+          </div>
+        </header>
+        <div class="p-gutter-md grid grid-cols-2 gap-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
+          <a href="/anadir-contacto" class="inline-flex items-center justify-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-md hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">person_add</span>
+            <span>Añadir</span>
+          </a>
+          <a id="requests-link" href="/solicitudes" aria-label="Solicitudes" class="inline-flex items-center justify-center gap-1.5 px-gutter-sm py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-md hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+            <span>Solicitudes</span>
+            <span id="requests-badge" aria-hidden="true" class="hidden inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary font-label text-label-sm tabular-nums"></span>
+          </a>
+        </div>
+        <nav class="p-gutter-md">
+          <a href="/conversaciones" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container font-label text-label-md">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">forum</span>
+            <span>Conversaciones</span>
+          </a>
+        </nav>
+      </div>
+      <div class="p-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <a href="/contactos" class="flex items-center justify-between px-gutter-sm py-gutter-xs rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container font-label text-label-md">
+          <span>Todos los contactos</span>
+          <span id="contacts-count" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums"></span>
+        </a>
+      </div>
+    </aside>
+
+    <main class="min-h-screen p-gutter-xl bg-light-surface-container-lowest dark:bg-dark-surface">
+      <div class="max-w-xl flex flex-col gap-gutter-xl">
+        <a id="back-link" href="/contactos" class="inline-flex items-center gap-1 font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:underline">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+          <span id="back-label">Volver a contactos</span>
+        </a>
+
+        <div id="not-found" class="hidden p-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-md">
+          Esta persona no es uno de tus contactos. Puede que la hayas eliminado.
+        </div>
+
+        <div id="detail" class="hidden flex flex-col gap-gutter-xl">
+          <header class="flex items-center gap-gutter-md">
+            <span id="avatar" aria-hidden="true" class="w-12 h-12 shrink-0 rounded-full bg-light-primary-container text-light-on-primary-container dark:bg-dark-primary-container dark:text-dark-on-primary-container flex items-center justify-center font-headline text-headline-md"></span>
+            <div class="min-w-0">
+              <div class="flex items-center gap-gutter-sm flex-wrap">
+                <h1 id="alias" class="font-headline text-headline-lg break-words"></h1>
+                <span id="state" class="px-gutter-sm py-0.5 rounded-sm bg-light-surface-container-high dark:bg-dark-surface-container-high font-label text-label-sm"></span>
+              </div>
+              <p id="user-id" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant break-all"></p>
+            </div>
+          </header>
+
+          <div id="look-alike" role="alert" class="hidden flex items-start gap-gutter-sm p-gutter-md rounded border border-light-secondary dark:border-dark-secondary bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container">
+            <span class="material-symbols-outlined text-[18px] shrink-0 mt-0.5" aria-hidden="true">warning</span>
+            <span id="look-alike-text" class="font-body text-body-md"></span>
+          </div>
+
+          <section aria-labelledby="fingerprint-title" class="rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-gutter-xl flex flex-col gap-gutter-lg">
+            <h2 id="fingerprint-title" class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Huella para comparar en persona
+            </h2>
+            <p id="fingerprint" class="font-mono text-headline-lg tracking-widest leading-relaxed text-light-on-surface dark:text-dark-on-surface select-all"></p>
+            <p id="explanation" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty"></p>
+            <ol class="list-decimal pl-gutter-xl font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant flex flex-col gap-1">
+              <li>Pídele que abra <strong>Perfil</strong> en su dispositivo.</li>
+              <li>Comparad los diez grupos de cuatro caracteres, uno a uno.</li>
+              <li>Si alguno no coincide, no es su clave: no le escribas nada sensible.</li>
+            </ol>
+          </section>
+
+          <a id="write-link" href="#" class="hidden self-start inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg hover:opacity-90">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">chat</span>
+            <span>Escribir</span>
+          </a>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const STATE = { active: 'Activo', incoming_request: 'Solicitud recibida', outgoing_request: 'Solicitud enviada' };
+    const userId = decodeURIComponent(window.location.pathname.split('/').pop());
+
+    async function api(path) {
+      const response = await fetch(path);
+      if (response.status === 401) { window.location.assign('/'); throw new Error('sesión cerrada'); }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) { const e = new Error(data.message || 'Error'); e.status = response.status; throw e; }
+      return data;
+    }
+
+    // Two lines of five groups, as on the profile: easier to read aloud.
+    function showFingerprint(fingerprint) {
+      const groups = fingerprint.split(' ');
+      const half = Math.ceil(groups.length / 2);
+      $('fingerprint').replaceChildren(
+        document.createTextNode(groups.slice(0, half).join(' ')),
+        document.createElement('br'),
+        document.createTextNode(groups.slice(half).join(' ')),
+      );
+    }
+
+    async function load() {
+      const summary = await api('/api/conversations');
+      const badge = $('requests-badge');
+      badge.textContent = summary.pending_requests;
+      badge.classList.toggle('hidden', summary.pending_requests === 0);
+      $('requests-link').setAttribute('aria-label', `Solicitudes, ${summary.pending_requests} pendientes`);
+      $('contacts-count').textContent = summary.contacts;
+
+      let contact;
+      try {
+        contact = await api(`/api/contacts/${encodeURIComponent(userId)}`);
+      } catch (e) {
+        if (e.status === 404) { $('not-found').classList.remove('hidden'); return; }
+        throw e;
+      }
+      const alias = contact.alias;
+      document.title = `${alias} — Let'sTalk`;
+      $('avatar').textContent = ([...alias.trim()][0] || '?').toUpperCase();
+      $('alias').textContent = alias;
+      $('state').textContent = STATE[contact.state] || contact.state;
+      $('user-id').textContent = contact.user_id;
+      showFingerprint(contact.fingerprint);
+      $('explanation').textContent = `La huella identifica de forma única la clave pública de ${alias}. Compárala en persona con la que aparece en su propio dispositivo para asegurarte de que no ha habido suplantación.`;
+      if (contact.look_alikes.length) {
+        $('look-alike-text').textContent = `Tienes otro contacto que también se llama «${contact.look_alikes[0]}». Esta huella es la forma de saber cuál es cuál.`;
+        $('look-alike').classList.remove('hidden');
+      }
+      const id = encodeURIComponent(contact.user_id);
+      if (contact.state === 'active') {
+        $('back-link').href = `/conversaciones#${id}`;
+        $('back-label').textContent = 'Volver a la conversación';
+        $('write-link').href = `/conversaciones#${id}`;
+        $('write-link').classList.remove('hidden');
+      }
+      $('detail').classList.remove('hidden');
+    }
+
+    load();
+  </script>
+</body>
+</html>

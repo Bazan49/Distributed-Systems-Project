@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Crear cuenta — Let'sTalk</title>
+  <link rel="stylesheet" href="/static/letstalk.css">
+  <script src="/static/letstalk.js"></script>
+</head>
+<body class="bg-light-background text-light-on-background dark:bg-dark-background dark:text-dark-on-background font-body">
+  <div class="min-h-screen flex flex-col justify-between p-gutter-xl">
+    <header class="flex items-center justify-between max-w-5xl w-full mx-auto">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="w-8 h-8 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">verified_user</span>
+        </span>
+        <span class="font-headline text-headline-md">Let'sTalk</span>
+      </div>
+      <button id="theme-toggle" type="button" aria-label="Cambiar a modo oscuro" class="inline-flex items-center justify-center w-9 h-9 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:focus-visible:outline-dark-primary">
+        <span id="theme-icon" class="material-symbols-outlined text-[18px]" aria-hidden="true">dark_mode</span>
+      </button>
+    </header>
+
+    <main class="flex-1 flex items-center justify-center py-section">
+      <section aria-labelledby="register-heading" class="w-full max-w-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-gutter-xl flex flex-col gap-gutter-lg">
+        <header class="flex flex-col gap-gutter-xs">
+          <h1 id="register-heading" class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+            Crear cuenta
+          </h1>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
+            Tu identidad se genera en este dispositivo mediante un par de claves criptográficas. No requiere teléfono ni correo electrónico.
+          </p>
+        </header>
+
+        <form id="register-form" class="flex flex-col gap-gutter-md" novalidate>
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Alias</span>
+            <input id="alias-input" name="alias" type="text" maxlength="64" autocomplete="nickname" placeholder="Ej. Elena Morales" aria-describedby="alias-hint alias-error" class="w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-outline dark:placeholder:text-dark-outline focus:border-light-primary dark:focus:border-dark-primary focus:ring-1 focus:ring-light-primary dark:focus:ring-dark-primary">
+            <span id="alias-hint" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Entre 1 y 64 caracteres. Visible para tus contactos.</span>
+            <span id="alias-error" role="alert" class="hidden font-body text-body-sm text-light-error dark:text-dark-error"></span>
+          </label>
+
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Contraseña</span>
+            <input id="password-input" name="password" type="password" autocomplete="new-password" placeholder="Mínimo 8 caracteres" aria-describedby="password-hint password-error" class="w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-outline dark:placeholder:text-dark-outline focus:border-light-primary dark:focus:border-dark-primary focus:ring-1 focus:ring-light-primary dark:focus:ring-dark-primary">
+            <span id="password-hint" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Protege tu clave privada en este dispositivo. Si la olvidas, no se puede recuperar.</span>
+            <span id="password-error" role="alert" class="hidden font-body text-body-sm text-light-error dark:text-dark-error"></span>
+          </label>
+
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Confirmar contraseña</span>
+            <input id="confirm-input" type="password" autocomplete="new-password" placeholder="Repite la contraseña" aria-describedby="confirm-error" class="w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-outline dark:placeholder:text-dark-outline focus:border-light-primary dark:focus:border-dark-primary focus:ring-1 focus:ring-light-primary dark:focus:ring-dark-primary">
+            <span id="confirm-error" role="alert" class="hidden font-body text-body-sm text-light-error dark:text-dark-error"></span>
+          </label>
+
+          <div id="form-error" role="alert" class="hidden p-gutter-md rounded bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container font-body text-body-md"></div>
+
+          <button id="submit-button" type="submit" class="mt-2 w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg hover:opacity-90 disabled:opacity-60 disabled:cursor-wait focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:focus-visible:outline-dark-primary">
+            <span id="submit-spinner" class="hidden material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">progress_activity</span>
+            <span id="submit-label">Crear cuenta</span>
+          </button>
+        </form>
+
+        <div id="register-success" role="status" class="hidden p-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex flex-col gap-gutter-xs">
+          <p class="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+            Cuenta creada en este dispositivo. Redirigiendo a tus conversaciones…
+          </p>
+          <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Tu huella: <span id="success-fingerprint" class="font-mono text-mono-sm"></span>
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="max-w-5xl w-full mx-auto text-center">
+      <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        Cifrado de extremo a extremo sin servidor central · Una cuenta por dispositivo
+      </p>
+    </footer>
+  </div>
+
+  <script>
+    // ---- form ----
+    const form = document.getElementById('register-form');
+    const fields = {
+      alias: { input: document.getElementById('alias-input'), error: document.getElementById('alias-error') },
+      password: { input: document.getElementById('password-input'), error: document.getElementById('password-error') },
+      confirm: { input: document.getElementById('confirm-input'), error: document.getElementById('confirm-error') },
+    };
+    const formError = document.getElementById('form-error');
+    const button = document.getElementById('submit-button');
+    const spinner = document.getElementById('submit-spinner');
+    const label = document.getElementById('submit-label');
+    const successBox = document.getElementById('register-success');
+
+    function clearErrors() {
+      for (const f of Object.values(fields)) {
+        f.error.textContent = '';
+        f.error.classList.add('hidden');
+        f.input.removeAttribute('aria-invalid');
+      }
+      formError.textContent = '';
+      formError.classList.add('hidden');
+    }
+
+    function fieldError(name, message) {
+      const f = fields[name];
+      f.error.textContent = message;
+      f.error.classList.remove('hidden');
+      f.input.setAttribute('aria-invalid', 'true');
+    }
+
+    function generalError(message) {
+      formError.textContent = message;
+      formError.classList.remove('hidden');
+    }
+
+    function busy(on) {
+      button.disabled = on;
+      button.setAttribute('aria-busy', on ? 'true' : 'false');
+      spinner.classList.toggle('hidden', !on);
+      label.textContent = on ? 'Creando tu identidad…' : 'Crear cuenta';
+    }
+
+    // The same rules as the server, to answer at once. The server decides.
+    function validate(alias, password, confirm) {
+      let ok = true;
+      const length = [...alias].length;  // characters, not UTF-16 units
+      if (length < 1 || length > 64) {
+        fieldError('alias', 'El alias debe tener entre 1 y 64 caracteres.');
+        ok = false;
+      }
+      if (password.length < 8) {
+        fieldError('password', 'La contraseña debe tener al menos 8 caracteres.');
+        ok = false;
+      }
+      if (confirm !== password) {
+        fieldError('confirm', 'Las contraseñas no coinciden.');
+        ok = false;
+      }
+      return ok;
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      clearErrors();
+      const alias = fields.alias.input.value.trim();
+      const password = fields.password.input.value;
+      if (!validate(alias, password, fields.confirm.input.value)) {
+        return;
+      }
+      busy(true);
+      let response;
+      try {
+        response = await fetch('/api/account', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ alias, password }),
+        });
+      } catch (e) {
+        busy(false);
+        generalError('No se pudo contactar con la aplicación. ¿Sigue en marcha?');
+        return;
+      }
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 201) {
+        form.classList.add('hidden');
+        document.getElementById('success-fingerprint').textContent = data.fingerprint || '';
+        successBox.classList.remove('hidden');
+        setTimeout(() => { window.location.assign('/'); }, 1500);
+        return;
+      }
+      busy(false);
+      const message = data.message || 'No se pudo crear la cuenta.';
+      if (data.field === 'alias' || data.field === 'password') {
+        fieldError(data.field, message);
+      } else {
+        generalError(message);
+      }
+    });
+  </script>
+</body>
+</html>
