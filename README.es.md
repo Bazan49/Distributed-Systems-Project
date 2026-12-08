@@ -82,6 +82,58 @@ Para probar otros valores, cópialo a `config/cluster.local.json` (git lo
 ignora) y pásaselo a los dos: al lanzador como argumento y a la interfaz con
 `--config`.
 
+## Interfaz web (Let'sTalk)
+
+Además de la interfaz de consola, cada dispositivo se puede usar desde el
+navegador. La interfaz web se llama **Let'sTalk**.
+
+**1. Arranca los nodos de servicio** como antes (terminal 1):
+
+```bash
+python -m source.composition.launcher
+```
+
+**2. Arranca la interfaz web de cada dispositivo**, una terminal y un puerto
+por dispositivo:
+
+```bash
+python -m source.composition.web --device alice --port 8001
+python -m source.composition.web --device bob --port 8002     # en otra terminal
+```
+
+**3. Ábrela en el navegador:** `http://127.0.0.1:8001` para Alice y
+`http://127.0.0.1:8002` para Bob. Cada página es el dispositivo de un usuario,
+así que para probar una conversación abre las dos, por ejemplo en dos
+ventanas.
+
+Admite las mismas opciones que la interfaz de consola (`--config`,
+`--fast-kdf`) y además `--port` (8000 por defecto). Solo escucha en
+`127.0.0.1`: la página es para quien usa esa máquina. Un dispositivo se puede
+usar a la vez desde la consola y desde el navegador: los dos llegan a la misma
+cuenta. Se detiene con `Ctrl+C`.
+
+**Funciona sin conexión.** Las páginas no cargan nada de internet: los estilos
+(`letstalk.css`) y las fuentes son parte del proyecto. Solo si cambian los
+estilos o los iconos de una página hay que generarlos de nuevo, una vez y con
+internet: `python -m tools.build_web_assets`.
+
+### Qué hace cada pantalla
+
+| Pantalla | Dirección | Para qué sirve |
+|---|---|---|
+| Crear cuenta | `/crear-cuenta` | Primera vez en un dispositivo: elegir un alias y una contraseña. El par de claves se genera en el propio dispositivo; no hace falta teléfono ni correo. Una cuenta por dispositivo |
+| Iniciar sesión | `/iniciar-sesion` | Desbloquear la cuenta con su contraseña. Hasta entonces el dispositivo está desconectado y los mensajes esperan en sus buzones |
+| Conversaciones | `/conversaciones` | La pantalla principal: los contactos, con la conversación más reciente primero, y el chat con el que elijas. Cada mensaje enviado muestra su estado (en cola, ✓ en los buzones, ✓✓ entregado, no se pudo entregar). Se actualiza sola cuando llega algo |
+| Añadir contacto | `/anadir-contacto` | Pegar el enlace de contacto que te compartió alguien para enviarle una solicitud. Muestra su alias y su huella |
+| Solicitudes | `/solicitudes` | Aceptar o rechazar las solicitudes que recibiste, y ver las que enviaste y siguen pendientes. Avisa si el alias coincide con el de otro contacto |
+| Perfil | `/perfil` | Tu alias, tu identificador y tu huella; tu enlace de contacto con un botón para copiarlo; cerrar sesión |
+| Contactos | `/contactos` | Todos los contactos, filtrados por estado (activos, recibidas, enviadas), y eliminarlos, diciendo antes qué supone hacerlo |
+| Detalle de contacto | `/contactos/<id>` | La huella de un contacto en grande, para compararla en persona con la de su perfil |
+
+La dirección siempre acaba donde el estado del dispositivo lo permite: sin
+cuenta, cualquier dirección lleva a *Crear cuenta*, y sin sesión abierta, a
+*Iniciar sesión*.
+
 ## Pruebas y controles de calidad
 
 ```bash
