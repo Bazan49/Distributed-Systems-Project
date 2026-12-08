@@ -1,6 +1,7 @@
 """Contract every DirectoryStorePort implementation must satisfy."""
 
 from source.application.ports import DirectoryStorePort
+from source.domain.endpoint import Endpoint
 from source.domain.identifiers import UserId
 from source.domain.records import DirectoryRecord
 
@@ -10,7 +11,10 @@ NOW = 1_000
 
 
 def make_record(
-    user: UserId = ALICE, version: int = 1, expires_at_ms: int = NOW + 100
+    user: UserId = ALICE,
+    version: int = 1,
+    expires_at_ms: int = NOW + 100,
+    endpoint: Endpoint | None = None,
 ) -> DirectoryRecord:
     return DirectoryRecord(
         user_id=user,
@@ -18,6 +22,7 @@ def make_record(
         payload=b"presence",
         signature=b"sig",
         expires_at_ms=expires_at_ms,
+        endpoint=endpoint,
     )
 
 
@@ -31,6 +36,22 @@ class DirectoryStoreContract:
         record = make_record()
         store.put(record)
         assert store.get(ALICE) == record
+
+    def test_the_endpoint_is_stored(self, store: DirectoryStorePort) -> None:
+        record = make_record(endpoint=Endpoint("dev-a", 7100))
+        store.put(record)
+        assert store.get(ALICE) == record
+
+    def test_a_newer_record_can_drop_or_change_the_endpoint(
+        self, store: DirectoryStorePort
+    ) -> None:
+        store.put(make_record(version=1, endpoint=Endpoint("dev-a", 7100)))
+        store.put(make_record(version=2))
+        assert store.get(ALICE) == make_record(version=2)
+        store.put(make_record(version=3, endpoint=Endpoint("dev-a", 7200)))
+        assert store.get(ALICE) == make_record(
+            version=3, endpoint=Endpoint("dev-a", 7200)
+        )
 
     def test_put_overwrites_the_previous_record(
         self, store: DirectoryStorePort

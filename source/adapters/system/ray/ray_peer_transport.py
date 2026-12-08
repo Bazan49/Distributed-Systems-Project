@@ -49,11 +49,13 @@ from ray.exceptions import GetTimeoutError, RayError
 
 from source.application.observability import get_logger, short
 from source.domain.canonical import is_int
+from source.domain.endpoint import Endpoint
 from source.domain.envelope import Envelope
 from source.domain.identifiers import UserId
 from source.domain.records import DirectSendResult
 
 __all__ = [
+    "INBOX_ENDPOINT",
     "INBOX_PREFIX",
     "Inbox",
     "InboxActor",
@@ -64,6 +66,9 @@ __all__ = [
 log = get_logger(__name__)
 
 INBOX_PREFIX = "client-"
+INBOX_ENDPOINT = Endpoint("ray-inbox", 1)
+"""What ``start_listening`` returns. Senders find the inbox by name, so the
+endpoint announced in the presence is never used over Ray."""
 POLL_WAIT_S = 0.5
 """How long one ``inbox.next`` waits for an envelope before returning None."""
 NAME_RELEASE_WAIT_S = 30.0
@@ -156,8 +161,13 @@ class RayPeerTransport:
 
     # ---- sending ----
     def send_direct(
-        self, receiver: UserId, envelope: Envelope, timeout_ms: int
+        self,
+        receiver: UserId,
+        endpoint: Endpoint,
+        envelope: Envelope,
+        timeout_ms: int,
     ) -> DirectSendResult:
+        """``endpoint`` is ignored: the inbox is looked up by the receiver's name."""
         if not is_int(timeout_ms) or timeout_ms < 0:
             raise ValueError("timeout_ms must be a non-negative integer (milliseconds)")
         timeout_s = timeout_ms / 1000
@@ -184,7 +194,7 @@ class RayPeerTransport:
         )
 
     # ---- receiving ----
-    def start_listening(self, on_envelope: Handler) -> None:
+    def start_listening(self, on_envelope: Handler) -> Endpoint:
         """Create this client's inbox and start taking envelopes from it.
 
         Listening again replaces the previous handler (and inbox).
@@ -200,6 +210,7 @@ class RayPeerTransport:
         )
         self._thread.start()
         log.info("direct.listening", user=short(self._user.value))
+        return INBOX_ENDPOINT
 
     def stop_listening(self) -> None:
         """Kill the inbox and wait until its name is free: from then on, senders

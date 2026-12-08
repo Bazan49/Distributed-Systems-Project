@@ -1,14 +1,14 @@
 """Directory records: a user's signed announcement.
 
 A record says: "I am ``user_id``, my public key is ``payload``, and I am present
-until ``expires_at_ms``". Pure rules, standard library only.
+until ``expires_at_ms``".
 
 Design:
 
 * The record is SELF-CERTIFYING. ``user_id`` is the SHA-256 of the public key,
   and the key travels in ``payload``. Anyone can check that the key matches the
   id, and then check the signature with that key. Nobody can publish a record for
-  Alice without Alice's private key.
+  a user without that user's private key.
 * The signature covers EVERY field (id, version, expiry and key), so a captured
   record cannot be altered, for example to make a presence last longer.
 * ``version`` only goes up: of two valid records, the higher version wins.
@@ -17,22 +17,45 @@ Design:
 * The signing context has its own prefix, so a directory signature can never be
   replayed as an envelope signature, or the other way round.
 
-Phase 1 keeps the payload as just the raw public key. A richer payload would need
-a format version.
+Two formats. The payload is the raw public key in both.
+
+* v1: no endpoint. A direct sender needs another way to reach the device
+  (Ray's named inbox, in Phase 1); over TCP it uses the mailboxes.
+* v2: adds ``endpoint``, the ``host:port`` where the device takes direct
+  deliveries. It is inside the signature: if a node changes it, or removes it
+  (the record would then be read as v1), the bytes no longer match what the
+  user signed and the record is rejected.
+
+The format version is not stored: it follows from whether there is an endpoint.
+``to_bytes``/``from_bytes`` are the wire form, strictly checked on arrival.
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
+from typing import Any
 
-from source.domain.canonical import is_int
+from source.domain.canonical import (
+    FormatError,
+    b64d,
+    b64e,
+    canonical_json,
+    is_int,
+    parse_json_object,
+    require_keys,
+)
+from source.domain.endpoint import Endpoint
 from source.domain.envelope import MAX_SIGNATURE_BYTES
 from source.domain.identifiers import UserId
 from source.domain.records import DirectoryRecord
 
-DIRECTORY_FORMAT_VERSION = 1
+FORMAT_WITHOUT_ENDPOINT = 1
+FORMAT_WITH_ENDPOINT = 2
 MAX_PUBLIC_KEY_BYTES = 256
+MAX_RECORD_BYTES = 4 * 1024
+
+_KEYS_V1 = {"v", "user", "ver", "exp", "pk", "sig"}
+_KEYS_V2 = _KEYS_V1 | {"ep"}
 
 # Different from the envelope's prefix on purpose (cross-protocol replay protection).
 _SIGNING_DOMAIN = b"mensajeria/directory/v1\0"
@@ -68,6 +91,27 @@ def validate_shape(record: DirectoryRecord) -> None:
         raise DirectoryRecordError(
             f"signature must be 1 to {MAX_SIGNATURE_BYTES} bytes"
         )
+    if record.endpoint is not None and not isinstance(record.endpoint, Endpoint):
+        raise DirectoryRecordError("endpoint must be an Endpoint or None")
+
+
+def format_version(record: DirectoryRecord) -> int:
+    """v2 if the record announces an endpoint, v1 otherwise."""
+    return FORMAT_WITHOUT_ENDPOINT if record.endpoint is None else FORMAT_WITH_ENDPOINT
+
+
+def _fields(record: DirectoryRecord) -> dict[str, Any]:
+    """Every signed field. The key goes in hex here, as it always has been signed."""
+    body: dict[str, Any] = {
+        "v": format_version(record),
+        "user": record.user_id.value,
+        "ver": record.version,
+        "exp": record.expires_at_ms,
+        "pk": record.payload.hex(),
+    }
+    if record.endpoint is not None:
+        body["ep"] = str(record.endpoint)
+    return body
 
 
 def public_key_of(record: DirectoryRecord) -> bytes:
@@ -83,17 +127,7 @@ def identity_matches(record: DirectoryRecord) -> bool:
 def signing_bytes(record: DirectoryRecord) -> bytes:
     """The exact bytes the user signs. Covers every field except the signature."""
     validate_shape(record)
-    body = {
-        "v": DIRECTORY_FORMAT_VERSION,
-        "user": record.user_id.value,
-        "ver": record.version,
-        "exp": record.expires_at_ms,
-        "pk": record.payload.hex(),
-    }
-    canonical = json.dumps(
-        body, sort_keys=True, separators=(",", ":"), ensure_ascii=True
-    )
-    return _SIGNING_DOMAIN + canonical.encode("ascii")
+    return _SIGNING_DOMAIN + canonical_json(_fields(record))
 
 
 def build_record(
@@ -102,6 +136,7 @@ def build_record(
     version: int,
     expires_at_ms: int,
     sign: Callable[[bytes], bytes],
+    endpoint: Endpoint | None = None,
 ) -> DirectoryRecord:
     """Create a signed record. ``user_id`` is derived from the key, so it matches by construction.
 
@@ -114,6 +149,7 @@ def build_record(
         payload=public_key,
         signature=b"\x00",  # placeholder, replaced below
         expires_at_ms=expires_at_ms,
+        endpoint=endpoint,
     )
     signature = sign(signing_bytes(draft))
     return DirectoryRecord(
@@ -122,4 +158,50 @@ def build_record(
         payload=public_key,
         signature=signature,
         expires_at_ms=expires_at_ms,
+        endpoint=endpoint,
     )
+
+
+def to_bytes(record: DirectoryRecord) -> bytes:
+    """Wire form: canonical JSON with the key and the signature in base64url."""
+    validate_shape(record)
+    wire = {
+        **_fields(record),
+        "pk": b64e(record.payload),
+        "sig": b64e(record.signature),
+    }
+    return canonical_json(wire)
+
+
+def from_bytes(data: bytes) -> DirectoryRecord:
+    """Read a record received from the network; reject anything inexact.
+
+    Checks the format only. The signature is checked by whoever trusts the
+    record (``check_record_authenticity``).
+
+    Raises:
+        FormatError: the bytes are not exactly a well-formed v1 or v2 record.
+    """
+    obj = parse_json_object(data, MAX_RECORD_BYTES)
+    version = obj.get("v")
+    if not is_int(version) or version not in (
+        FORMAT_WITHOUT_ENDPOINT,
+        FORMAT_WITH_ENDPOINT,
+    ):
+        raise FormatError("unsupported directory record version")
+    require_keys(obj, _KEYS_V2 if version == FORMAT_WITH_ENDPOINT else _KEYS_V1)
+    try:
+        record = DirectoryRecord(
+            user_id=UserId(obj["user"]),
+            version=obj["ver"],
+            payload=b64d(obj["pk"]),
+            signature=b64d(obj["sig"]),
+            expires_at_ms=obj["exp"],
+            endpoint=Endpoint.parse(obj["ep"]) if "ep" in obj else None,
+        )
+        validate_shape(record)
+    except ValueError as exc:
+        if isinstance(exc, FormatError):
+            raise
+        raise FormatError(str(exc)) from exc
+    return record
