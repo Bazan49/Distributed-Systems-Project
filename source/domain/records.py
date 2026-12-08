@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Generic, TypeVar
 
+from source.domain.endpoint import Endpoint
 from source.domain.identifiers import UserId
 from source.domain.node_id import NodeId
 
@@ -39,6 +40,7 @@ class DirectoryRecord:
     payload: bytes
     signature: bytes
     expires_at_ms: int  # end of the presence lease (wall clock, ms)
+    endpoint: Endpoint | None = None  # where the device takes direct deliveries
 
 
 class PutOutcome(Enum):

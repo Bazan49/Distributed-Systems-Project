@@ -3,8 +3,8 @@
 ``SendMessageService`` only queues a sealed envelope. This use case drains the
 outbox. For each message whose turn has come::
 
-    receiver online? (presence)
-      yes -> try the direct path with a SHORT deadline
+    receiver online, at an endpoint? (presence)
+      yes -> try the direct path there with a SHORT deadline
                delivered    -> DELIVERED; it never touches a mailbox
                unreachable  -> fall through to the mailbox
       no / unknown -> mailbox
@@ -16,9 +16,10 @@ outbox. For each message whose turn has come::
 Design decisions:
 
 * **Presence is a hint, never a requirement.** It only decides whether the
-  direct path is worth a try. When presence says "offline" or cannot tell,
-  the message goes straight to the mailboxes, which always work. Presence is
-  looked up once per receiver per round.
+  direct path is worth a try, and where. When presence says "offline",
+  announces no endpoint or cannot tell, the message goes straight to the
+  mailboxes, which always work. Presence is looked up once per receiver per
+  round.
 * **A failed direct send is not a failed attempt.** It is the signal to use
   the mailbox. Only a refused deposit counts as an attempt.
 * **Equal jitter backoff.** The wait after the n-th failed attempt is drawn
@@ -49,7 +50,8 @@ below as a small interface so that it depends only on what it uses:
   every try in ``attempts``, while here ``attempts`` counts only FAILED
   deposits, because it drives the backoff and the expiry.
 * ``PresenceLookup``, implemented by ``DirectoryClient``: a
-  receiver is online while their signed presence record has not expired.
+  receiver is online while their signed presence record has not expired,
+  and the record says at which endpoint.
 
 For the quorum to come back after an outage, the client must call
 ``QuorumClient.refresh_membership`` periodically: a node seen as DEAD is not
@@ -69,6 +71,7 @@ from source.application.ports.clock import ClockPort
 from source.application.ports.local_store import LocalStorePort
 from source.application.ports.peer_transport import PeerTransportPort
 from source.domain.canonical import is_int
+from source.domain.endpoint import Endpoint
 from source.domain.envelope import Envelope
 from source.domain.identifiers import ConversationId, MessageId, UserId
 from source.domain.messages import OutgoingMessage
@@ -117,11 +120,11 @@ class MailboxDepositor(Protocol):
 class PresenceLookup(Protocol):
     """What delivery needs from the directory client (``DirectoryClient``)."""
 
-    def is_online(self, user_id: UserId) -> bool:
-        """True only if ``user_id`` has a valid, unexpired presence record.
+    def direct_endpoint(self, user_id: UserId) -> Endpoint | None:
+        """The endpoint in ``user_id``'s valid, unexpired presence record.
 
-        False when there is no record or the directory cannot be reached.
-        Must not raise.
+        None when there is no such record, it announces no endpoint, or the
+        directory cannot be reached. Must not raise.
         """
         ...
 
@@ -257,7 +260,7 @@ class DeliveryService:
         now_ms = self._clock.now_ms()
         due = self._store.list_due_outgoing(now_ms, self._policy.batch_limit)
         heads = self._heads(m.conversation_id for m in due)
-        online: dict[UserId, bool] = {}
+        endpoints: dict[UserId, Endpoint | None] = {}
         outcomes: list[tuple[MessageId, DeliveryOutcome]] = []
 
         for message in due:
@@ -272,7 +275,7 @@ class DeliveryService:
                     (message.message_id, DeliveryOutcome.WAITING_FOR_EARLIER)
                 )
                 continue
-            outcome = self._attempt(message, online)
+            outcome = self._attempt(message, endpoints)
             outcomes.append((message.message_id, outcome))
             if outcome is DeliveryOutcome.RETRY_SCHEDULED:
                 heads[conversation] = None  # the head stays: the rest wait
@@ -307,16 +310,17 @@ class DeliveryService:
     # internals
 
     def _attempt(
-        self, message: OutgoingMessage, online: dict[UserId, bool]
+        self, message: OutgoingMessage, endpoints: dict[UserId, Endpoint | None]
     ) -> DeliveryOutcome:
         """Try the paths for ONE message and persist the result."""
         receiver = message.receiver
-        if receiver not in online:
-            online[receiver] = self._presence.is_online(receiver)
+        if receiver not in endpoints:
+            endpoints[receiver] = self._presence.direct_endpoint(receiver)
 
-        if online[receiver]:
+        endpoint = endpoints[receiver]
+        if endpoint is not None:
             sent = self._peers.send_direct(
-                receiver, message.envelope, self._policy.direct_timeout_ms
+                receiver, endpoint, message.envelope, self._policy.direct_timeout_ms
             )
             if sent is DirectSendResult.DELIVERED:
                 self._save(message, OutgoingStatus.DELIVERED)
@@ -325,7 +329,7 @@ class DeliveryService:
                 )
                 return DeliveryOutcome.DELIVERED_DIRECT
             # A peer that just failed is not worth another direct try this round.
-            online[receiver] = False
+            endpoints[receiver] = None
 
         if self._mailbox.deposit(message.envelope).accepted:
             self._save(message, OutgoingStatus.ACCEPTED)

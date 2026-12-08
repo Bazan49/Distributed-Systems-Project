@@ -23,6 +23,7 @@ from source.application.use_cases.identity import UnlockedIdentity
 from source.application.use_cases.membership import MembershipService
 from source.application.use_cases.quorum import QuorumClient
 from source.domain.directory import public_key_of
+from source.domain.endpoint import Endpoint
 from source.domain.node_id import NodeId
 from source.domain.placement import rank_nodes
 from tests.support.builders import ALICE, BOB, CARLA, Person, make_identity
@@ -93,6 +94,46 @@ def test_after_publishing_a_contact_can_resolve_me(world: World) -> None:
 def test_before_publishing_i_look_offline(world: World) -> None:
     assert world.alice.online_until_ms is None
     assert not world.bob.is_online(ALICE.user_id)
+
+
+# ================= where I take direct deliveries =================
+ALICE_ENDPOINT = Endpoint("dev-a", 7100)
+
+
+def test_an_announced_endpoint_reaches_my_contacts(world: World) -> None:
+    world.alice.announce_endpoint(ALICE_ENDPOINT)
+    attempt = world.alice.publish()
+
+    assert attempt.record.endpoint == ALICE_ENDPOINT
+    assert world.bob.direct_endpoint(ALICE.user_id) == ALICE_ENDPOINT
+
+
+def test_without_an_announced_endpoint_i_am_online_but_not_direct(
+    world: World,
+) -> None:
+    world.alice.publish()
+
+    assert world.bob.is_online(ALICE.user_id)
+    assert world.bob.direct_endpoint(ALICE.user_id) is None
+
+
+def test_a_new_endpoint_is_announced_from_the_next_publish(world: World) -> None:
+    world.alice.announce_endpoint(ALICE_ENDPOINT)
+    world.alice.publish()
+    moved = Endpoint("dev-a", 7200)
+    world.alice.announce_endpoint(moved)
+
+    assert world.bob.direct_endpoint(ALICE.user_id) == ALICE_ENDPOINT
+    world.alice.publish()
+    assert world.bob.direct_endpoint(ALICE.user_id) == moved
+
+
+def test_an_offline_contact_has_no_endpoint(world: World) -> None:
+    world.alice.announce_endpoint(ALICE_ENDPOINT)
+    world.alice.publish()
+    world.run_app(LEASE_MS, alice_renews=False)
+
+    assert world.bob.direct_endpoint(ALICE.user_id) is None
 
 
 def test_each_publish_has_a_higher_version(world: World) -> None:

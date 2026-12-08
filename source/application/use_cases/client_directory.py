@@ -1,11 +1,14 @@
 """The directory as the CLIENT uses it: announce my presence and find contacts.
 
-* ``publish``: sign a new record of my own (my public key and a lease) and
-  store it on my nodes with the write quorum (2 of 3).
+* ``publish``: sign a new record of my own (my public key, a lease and, if
+  announced, the endpoint where I take direct deliveries) and store it on my
+  nodes with the write quorum.
+* ``announce_endpoint``: set the endpoint my next records carry.
 * ``renew_if_due``: publish again when the lease is close to its end. The app
   calls it periodically (every few seconds); most calls do nothing.
 * ``resolve_contact``: the newest valid record of a contact, or None if the
   contact is unknown or offline (lease ended).
+* ``direct_endpoint``: where a contact takes direct deliveries now, or None.
 
 The rules (version numbers, when to renew) live in ``source.domain.presence``;
 the quorum (which nodes, how to combine answers, checking every record again)
@@ -36,6 +39,7 @@ from source.application.use_cases.identity import UnlockedIdentity
 from source.application.use_cases.quorum import QuorumClient, WriteResult
 from source.domain.canonical import is_int
 from source.domain.directory import build_record
+from source.domain.endpoint import Endpoint
 from source.domain.identifiers import UserId
 from source.domain.presence import next_version, renewal_due
 from source.domain.records import DirectoryRecord
@@ -98,8 +102,16 @@ class DirectoryClient:
         self._policy = policy if policy is not None else PresencePolicy()
         self._last_version = 0  # highest version this session ever signed
         self._online_until_ms: int | None = None  # lease of the last ACCEPTED record
+        self._endpoint: Endpoint | None = None  # announced in my records
 
-    # ---- my presence ----
+    def announce_endpoint(self, endpoint: Endpoint | None) -> None:
+        """From the next ``publish`` on, my records announce ``endpoint``.
+
+        None: they announce none, and senders use only the mailboxes.
+        """
+        self._endpoint = endpoint
+
+    # my presence
     def publish(self) -> PublishAttempt:
         """Sign and publish a new record of mine now, with a full lease.
 
@@ -115,6 +127,7 @@ class DirectoryClient:
             version=version,
             expires_at_ms=now + self._policy.lease_ms,
             sign=lambda data: self._crypto.sign(self._me.private_key, data),
+            endpoint=self._endpoint,
         )
         self._last_version = version
         result = self._quorum.publish_record(record)
@@ -154,7 +167,7 @@ class DirectoryClient:
             return None
         return self._online_until_ms
 
-    # ---- contacts ----
+    # contacts
     def resolve_contact(self, user_id: UserId) -> DirectoryRecord | None:
         """The newest valid record of ``user_id``, or None if unknown or offline.
 
@@ -166,3 +179,11 @@ class DirectoryClient:
     def is_online(self, user_id: UserId) -> bool:
         """True if ``user_id`` has a presence whose lease has not ended."""
         return self.resolve_contact(user_id) is not None
+
+    def direct_endpoint(self, user_id: UserId) -> Endpoint | None:
+        """Where ``user_id`` takes direct deliveries now, from their signed presence.
+
+        None if they look offline or their presence announces no endpoint.
+        """
+        record = self.resolve_contact(user_id)
+        return None if record is None else record.endpoint
