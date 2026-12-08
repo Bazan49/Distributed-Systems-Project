@@ -81,6 +81,57 @@ To try other values, copy it to `config/cluster.local.json` (ignored by git)
 and pass it to both: to the launcher as an argument and to the interface with
 `--config`.
 
+## Web interface (Let'sTalk)
+
+Besides the terminal interface, each device can be used from the browser. The
+web interface is called **Let'sTalk** and is in Spanish.
+
+**1. Start the service nodes** as above (terminal 1):
+
+```bash
+python -m source.composition.launcher
+```
+
+**2. Start the web interface of each device**, one terminal and one port per
+device:
+
+```bash
+python -m source.composition.web --device alice --port 8001
+python -m source.composition.web --device bob --port 8002     # in another terminal
+```
+
+**3. Open it in the browser:** `http://127.0.0.1:8001` for Alice,
+`http://127.0.0.1:8002` for Bob. Each page is the device of one user, so to
+try a conversation open both, for example in two windows.
+
+It accepts the same options as the terminal interface (`--config`,
+`--fast-kdf`) plus `--port` (8000 by default). It only listens on
+`127.0.0.1`: the page is for the user of that machine. A device can be used
+from the terminal and from the browser at the same time: both reach the same
+account. Stop it with `Ctrl+C`.
+
+**It works offline.** The pages load nothing from the internet: the styles
+(`letstalk.css`) and the fonts are part of the project. Only if a page's
+styles or icons change do they have to be built again, once and with internet:
+`python -m tools.build_web_assets`.
+
+### What each screen does
+
+| Screen | Address | What it is for |
+|---|---|---|
+| Create account | `/crear-cuenta` | First visit of a device: choose an alias and a password. The key pair is generated on the device; no phone number or email. One account per device |
+| Log in | `/iniciar-sesion` | Unlock the account with its password. Until then the device is offline and messages wait in its mailboxes |
+| Conversations | `/conversaciones` | The main screen: the contacts, most recent conversation first, and the chat with the one selected. Each sent message shows its state (queued, ✓ in the mailboxes, ✓✓ delivered, could not be delivered). It updates by itself when something arrives |
+| Add contact | `/anadir-contacto` | Paste the contact link someone shared with you to send them a request. It shows their alias and fingerprint |
+| Requests | `/solicitudes` | Accept or reject the requests you received, and see the ones you sent that are still waiting. Warns if the alias matches another contact's |
+| Profile | `/perfil` | Your alias, identifier and fingerprint; your contact link with a button to copy it; logging out |
+| Contacts | `/contactos` | Every contact, filtered by state (active, received, sent), and removing one, saying first what removing it does |
+| Contact detail | `/contactos/<id>` | A contact's fingerprint in large print, to compare it in person with the one on their profile |
+
+The address bar always ends where the device's state allows: without an
+account any address leads to *Create account*, and without an open session, to
+*Log in*.
+
 ## Tests and quality checks
 
 ```bash
