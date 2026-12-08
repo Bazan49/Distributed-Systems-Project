@@ -46,7 +46,7 @@ python -m source.composition.launcher
 ```
 
 Espera a que aparezca `READY` y déjalo funcionando. Arranca Ray en esta máquina
-y los 3 nodos descritos en [config/cluster.json](config/cluster.json).
+y los 5 nodos descritos en [config/cluster.json](config/cluster.json).
 
 **2. Abrir una interfaz por usuario** (terminales 2, 3…):
 
@@ -71,8 +71,9 @@ El lanzador y la interfaz leen el mismo archivo,
 
 | Clave | Significado |
 |---|---|
-| `nodes` | Nodos de servicio que se arrancan (al menos 3, para el quórum de 2 de 3) |
-| `seeds` | Nodos a los que un cliente pide la lista completa de nodos |
+| `version` | Versión de la lista de nodos (un entero desde 1) |
+| `nodes` | Nodos de servicio que se arrancan, cada uno con su identificador y su dirección `host:puerto`. La dirección es para la Fase 2: Ray todavía no la usa |
+| `seeds` | Nodos a los que un cliente pide la lista completa de nodos. Tienen que ser nodos de la lista |
 | `namespace` | Espacio de nombres de Ray donde se buscan los actores |
 | `data_dir` | Carpeta de los datos, relativa al archivo de configuración |
 | `clients` | Dispositivos que se arrancan junto con los nodos, para pruebas automatizadas. Para el uso normal se deja vacío |

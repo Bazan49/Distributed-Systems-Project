@@ -44,7 +44,7 @@ folder and with the virtual environment active.
 python -m source.composition.launcher
 ```
 
-Wait for `READY` and leave it running. It starts Ray on this machine and the 3
+Wait for `READY` and leave it running. It starts Ray on this machine and the 5
 nodes listed in [config/cluster.json](config/cluster.json).
 
 **2. Open one interface per user** (terminals 2, 3…):
@@ -70,8 +70,9 @@ The launcher and the interface read the same file,
 
 | Key | Meaning |
 |---|---|
-| `nodes` | Service nodes to start (at least 3, for the 2-of-3 quorum) |
-| `seeds` | Nodes a client asks for the full list of nodes |
+| `version` | Version of the list of nodes (an integer from 1) |
+| `nodes` | Service nodes to start, each with its id and its `host:port` address. The address is for Phase 2: Ray does not use it yet |
+| `seeds` | Nodes a client asks for the full list of nodes. They must be nodes of the list |
 | `namespace` | Ray namespace where actors are looked up |
 | `data_dir` | Data folder, relative to the configuration file |
 | `clients` | Devices started together with the nodes, for scripted tests. Leave it empty for normal use |

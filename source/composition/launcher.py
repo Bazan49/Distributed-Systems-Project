@@ -18,10 +18,15 @@ Configuration file (JSON)
 .. code-block:: json
 
     {
+      "version": 1,
+      "nodes": [
+        {"id": "node-1", "address": "127.0.0.1:7101"},
+        {"id": "node-2", "address": "127.0.0.1:7102"},
+        {"id": "node-3", "address": "127.0.0.1:7103"}
+      ],
+      "seeds": ["node-1"],
       "namespace": "mensajeria",
       "data_dir": "data/cluster",
-      "nodes": ["node-1", "node-2", "node-3"],
-      "seeds": ["node-1"],
       "clients": [{"id": "alice"}, {"id": "bob", "options": {"kdf": "fast"}}],
       "client_factory": "source.composition.launcher:start_ray_device",
       "ray_address": null,
@@ -32,7 +37,14 @@ Configuration file (JSON)
 =================  ========  ===================================================
 Key                Required  Meaning
 =================  ========  ===================================================
-``nodes``          yes       Ids of the service nodes to start (at least one).
+``nodes``          yes       The service nodes to start (at least one), each
+                             ``{"id": ..., "address": "host:port"}``; see
+                             ``source/domain/cluster.py`` for the rules. Ray
+                             does not use the addresses yet. Until Ray goes,
+                             a plain list of ids is still accepted (without
+                             ``version``).
+``version``        with      Version of the list of nodes, an integer from 1.
+                   addresses Required when the nodes have addresses.
 ``namespace``      no        Ray namespace of every actor (default ``mensajeria``).
 ``data_dir``       no        Folder of the SQLite files, relative to the config
                              file (default ``data``). Node ``x`` uses
@@ -40,7 +52,8 @@ Key                Required  Meaning
                              ``<data_dir>/devices/y.db``, whoever starts it
                              (this launcher or the interface).
 ``seeds``          no        Initial nodes the clients are told about (default:
-                             every node). Must be nodes of the list.
+                             every node; required with addresses). Must be
+                             nodes of the list.
 ``clients``        no        Clients to start: ``id`` (1 to 32 of ``a-z``,
                              ``0-9``, ``-``) and optional ``options`` (passed
                              as is to the client factory).
@@ -118,6 +131,8 @@ from source.composition.logging_setup import (
     LogSetup,
 )
 from source.composition.ray_network import start_ray_client
+from source.domain.canonical import FormatError
+from source.domain.cluster import ClusterMap, parse_cluster_map
 from source.domain.node_id import NodeId
 
 DEFAULT_CONFIG = Path("config") / "cluster.json"
@@ -131,6 +146,7 @@ DEFAULT_STOP_TIMEOUT_MS = 5_000
 
 _CLIENT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")  # also a valid device name
 _KEYS = {
+    "version",
     "namespace",
     "data_dir",
     "nodes",
@@ -176,6 +192,7 @@ class LaunchConfig:
     ray_address: str | None
     pin_nodes: bool = False
     log_dir: Path | None = None  # None: P08_LOG_DIR, else ./logs
+    cluster: ClusterMap | None = None  # None: a plain list of ids (Ray only)
 
     def logs_dir(self) -> Path:
         """The ABSOLUTE folder of every process's log (actors may run elsewhere)."""
@@ -246,12 +263,16 @@ def parse_config(raw: Any, base_dir: Path) -> LaunchConfig:
         raise ConfigError(f"unknown keys: {sorted(unknown)}")
     if "nodes" not in raw:
         raise ConfigError("nodes is required")
-    nodes = _node_ids(raw["nodes"], "nodes")
-    if not nodes:
-        raise ConfigError("nodes must have at least one node")
-    seeds = _node_ids(raw["seeds"], "seeds") if "seeds" in raw else nodes
-    if not seeds or not set(seeds) <= set(nodes):
-        raise ConfigError("seeds must be a non-empty subset of nodes")
+    cluster = _cluster(raw)
+    if cluster is not None:
+        nodes, seeds = cluster.node_ids, cluster.seeds
+    else:
+        nodes = _node_ids(raw["nodes"], "nodes")
+        if not nodes:
+            raise ConfigError("nodes must have at least one node")
+        seeds = _node_ids(raw["seeds"], "seeds") if "seeds" in raw else nodes
+        if not seeds or not set(seeds) <= set(nodes):
+            raise ConfigError("seeds must be a non-empty subset of nodes")
     data_dir = Path(_str(raw.get("data_dir", DEFAULT_DATA_DIR), "data_dir"))
     factory = _str(raw.get("client_factory", DEFAULT_CLIENT_FACTORY), "client_factory")
     if factory.count(":") != 1:
@@ -276,7 +297,31 @@ def parse_config(raw: Any, base_dir: Path) -> LaunchConfig:
         ray_address=address,
         pin_nodes=pin_nodes,
         log_dir=log_dir,
+        cluster=cluster,
     )
+
+
+def _cluster(raw: dict[str, Any]) -> ClusterMap | None:
+    """The list of nodes with addresses, or ``None`` for a plain list of ids.
+
+    Nodes written as objects are the Phase 2 form: ``version``, ``nodes`` and
+    ``seeds`` are then checked by the domain's ``parse_cluster_map``, the same
+    rules a client applies to the list a seed sends.
+    """
+    nodes = raw["nodes"]
+    with_addresses = isinstance(nodes, list) and any(isinstance(n, dict) for n in nodes)
+    if not with_addresses:
+        if "version" in raw:
+            raise ConfigError("version goes with nodes that have an address")
+        return None
+    missing = [key for key in ("version", "seeds") if key not in raw]
+    if missing:
+        raise ConfigError(f"nodes with addresses also need: {', '.join(missing)}")
+    part = {key: raw[key] for key in ("version", "nodes", "seeds")}
+    try:
+        return parse_cluster_map(part)
+    except FormatError as exc:
+        raise ConfigError(str(exc)) from exc
 
 
 def load_config(path: str | Path) -> LaunchConfig:
