@@ -21,6 +21,13 @@ by ``rpc.py``. Its promises:
   server thread.
 - A peer that closes between two frames is the normal end of a connection:
   ``read_frame`` returns ``None``.
+
+Threads: one thread may read while another writes the same connection, each
+through ITS OWN socket object (``sock.dup()``), because the timeout is a
+setting of the object. This module never puts a socket in blocking mode
+(``settimeout(None)``): that mode is shared by every object of the
+connection and would take away the other thread's limit. "No limit" is
+waiting in steps of ``WAIT_STEP_S``.
 """
 
 from __future__ import annotations
@@ -34,6 +41,7 @@ from source.domain.node_replies import MAX_FRAME_BYTES
 HEADER = struct.Struct("!I")  # 4 bytes, unsigned, big-endian (network order)
 IDLE_TIMEOUT_S = 30.0  # no traffic for this long closes a connection
 BODY_TIMEOUT_S = 5.0  # once the header is in, the content arrives within this
+WAIT_STEP_S = 3600.0  # how "no limit" waits, without blocking mode
 
 
 class FrameError(Exception):
@@ -78,6 +86,8 @@ def write_frame(
 ) -> None:
     """Send one frame whole, waiting at most ``timeout`` seconds in total.
 
+    ``timeout=None`` waits up to ``WAIT_STEP_S`` (never blocking mode).
+
     Raises:
         ValueError: see ``encode_frame``.
         ConnectionClosed: the peer is gone.
@@ -86,7 +96,7 @@ def write_frame(
     """
     frame = encode_frame(payload)
     previous = sock.gettimeout()
-    sock.settimeout(timeout)
+    sock.settimeout(WAIT_STEP_S if timeout is None else timeout)
     try:
         sock.sendall(frame)  # since Python 3.5 the timeout covers the whole send
     except TimeoutError as exc:
@@ -94,7 +104,7 @@ def write_frame(
     except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError) as exc:
         raise ConnectionClosed("the peer closed the connection") from exc
     finally:
-        sock.settimeout(previous)
+        _restore(sock, previous)
 
 
 def read_frame(
@@ -127,6 +137,12 @@ def read_frame(
             raise FrameRejected(length)
         return _read_exactly(sock, length, _deadline(body_timeout), "content")
     finally:
+        _restore(sock, previous)
+
+
+def _restore(sock: socket.socket, previous: float | None) -> None:
+    """Give the socket back its own timeout; blocking mode is not restored."""
+    if previous is not None:
         sock.settimeout(previous)
 
 
@@ -138,19 +154,22 @@ def _receive(
     sock: socket.socket, most: int, deadline: float | None, part: str
 ) -> bytes:
     """Up to ``most`` bytes as soon as some arrive; ``b""`` if the peer closed."""
-    if deadline is None:
-        sock.settimeout(None)
-    else:
-        left = deadline - time.monotonic()
-        if left <= 0:
-            raise FrameTimeout(f"the frame {part} did not arrive in time")
-        sock.settimeout(left)
-    try:
-        return sock.recv(most)
-    except TimeoutError as exc:
-        raise FrameTimeout(f"the frame {part} did not arrive in time") from exc
-    except (ConnectionResetError, ConnectionAbortedError) as exc:
-        raise ConnectionClosed("the peer reset the connection") from exc
+    while True:
+        if deadline is None:
+            sock.settimeout(WAIT_STEP_S)
+        else:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise FrameTimeout(f"the frame {part} did not arrive in time")
+            sock.settimeout(left)
+        try:
+            return sock.recv(most)
+        except TimeoutError as exc:
+            if deadline is None:
+                continue  # no limit: wait another step
+            raise FrameTimeout(f"the frame {part} did not arrive in time") from exc
+        except (ConnectionResetError, ConnectionAbortedError) as exc:
+            raise ConnectionClosed("the peer reset the connection") from exc
 
 
 def _read_exactly(

@@ -12,6 +12,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from source.adapters.system.net import framing
 from source.adapters.system.net.framing import (
     BODY_TIMEOUT_S,
     IDLE_TIMEOUT_S,
@@ -316,11 +317,38 @@ def test_the_content_limit_counts_from_the_header(
 
 
 def test_without_an_idle_limit_it_waits(
-    pair: tuple[socket.socket, socket.socket],
+    pair: tuple[socket.socket, socket.socket], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """It waits in steps (several here), never in blocking mode."""
+    monkeypatch.setattr(framing, "WAIT_STEP_S", 0.05)
     sender, receiver = pair
     send_later(sender, encode_frame(b"late"), pause=0.3)
     assert read_frame(receiver, idle_timeout=None) == b"late"
+    write_frame(receiver, b"back")  # no limit on writing either
+    assert read_frame(sender) == b"back"
+    assert receiver.gettimeout() is not None  # blocking mode is never set
+
+
+def test_a_reader_and_a_writer_in_two_threads(
+    pair: tuple[socket.socket, socket.socket],
+) -> None:
+    """Each with its own socket object: one's limit is not the other's."""
+    sender, receiver = pair
+    reader_side = receiver
+    writer_side = receiver.dup()
+    with writer_side:
+        got: list[bytes | None] = []
+        reader = threading.Thread(
+            target=lambda: got.append(read_frame(reader_side, idle_timeout=1))
+        )
+        reader.start()
+        for _ in range(50):  # many short write limits while the reader waits
+            write_frame(writer_side, b"ping", timeout=0.001 + 0.01)
+        assert [read_frame(sender) for _ in range(50)] == [b"ping"] * 50
+        time.sleep(0.1)
+        write_frame(sender, b"for the reader")
+        reader.join()
+        assert got == [b"for the reader"]
 
 
 def test_a_frame_in_time_is_read(pair: tuple[socket.socket, socket.socket]) -> None:
