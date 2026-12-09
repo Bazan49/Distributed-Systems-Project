@@ -10,6 +10,8 @@ Survives process restarts. Implements the same contract as the in-memory version
   record stored without its version (or the other way round).
 * Times are ``INTEGER`` milliseconds (``expires_at_ms``), like the rest of the
   system.
+* ``endpoint`` is the canonical ``host:port`` text of a v2 record, NULL for v1.
+  A database created before the column existed gets it added on open.
 * Write-ahead logging and ``synchronous=FULL``: an accepted record is on disk.
 * A Ray actor may run calls on more than one thread, so the single connection
   is opened with ``check_same_thread=False`` and every use is serialised by a
@@ -27,6 +29,7 @@ from pathlib import Path
 
 from source.application.ports.errors import CorruptedStoreError, StoreError
 from source.domain.directory import validate_shape
+from source.domain.endpoint import Endpoint
 from source.domain.identifiers import UserId
 from source.domain.records import DirectoryRecord
 
@@ -36,7 +39,8 @@ CREATE TABLE IF NOT EXISTS directory_records (
     version        INTEGER NOT NULL CHECK (version >= 0),
     payload        BLOB    NOT NULL,
     signature      BLOB    NOT NULL,
-    expires_at_ms  INTEGER NOT NULL CHECK (expires_at_ms >= 0)
+    expires_at_ms  INTEGER NOT NULL CHECK (expires_at_ms >= 0),
+    endpoint       TEXT
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_directory_records_expires
     ON directory_records (expires_at_ms);
@@ -64,8 +68,16 @@ class SQLiteDirectoryStore:
             if str(mode).lower() != "wal":
                 raise StoreError(f"could not enable WAL (journal mode is {mode!r})")
             self._conn.executescript(_SCHEMA)
+            self._add_missing_endpoint_column()
         except sqlite3.Error as exc:
             raise StoreError(f"cannot open the directory database: {exc}") from exc
+
+    def _add_missing_endpoint_column(self) -> None:
+        columns = {
+            row[1] for row in self._conn.execute("PRAGMA table_info(directory_records)")
+        }
+        if "endpoint" not in columns:
+            self._conn.execute("ALTER TABLE directory_records ADD COLUMN endpoint TEXT")
 
     def close(self) -> None:
         with self._lock:
@@ -75,8 +87,8 @@ class SQLiteDirectoryStore:
         with self._lock:
             try:
                 row = self._conn.execute(
-                    "SELECT user_id, version, payload, signature, expires_at_ms"
-                    " FROM directory_records WHERE user_id = ?",
+                    "SELECT user_id, version, payload, signature, expires_at_ms,"
+                    " endpoint FROM directory_records WHERE user_id = ?",
                     (user_id.value,),
                 ).fetchone()
             except sqlite3.Error as exc:
@@ -90,6 +102,7 @@ class SQLiteDirectoryStore:
                 payload=row[2],
                 signature=row[3],
                 expires_at_ms=row[4],
+                endpoint=None if row[5] is None else Endpoint.parse(row[5]),
             )
             # SQLite does not enforce column types: never hand out a half-valid record.
             validate_shape(record)
@@ -104,19 +117,22 @@ class SQLiteDirectoryStore:
                 try:
                     self._conn.execute(
                         "INSERT INTO directory_records"
-                        " (user_id, version, payload, signature, expires_at_ms)"
-                        " VALUES (?, ?, ?, ?, ?)"
+                        " (user_id, version, payload, signature, expires_at_ms,"
+                        " endpoint)"
+                        " VALUES (?, ?, ?, ?, ?, ?)"
                         " ON CONFLICT (user_id) DO UPDATE SET"
                         " version = excluded.version,"
                         " payload = excluded.payload,"
                         " signature = excluded.signature,"
-                        " expires_at_ms = excluded.expires_at_ms",
+                        " expires_at_ms = excluded.expires_at_ms,"
+                        " endpoint = excluded.endpoint",
                         (
                             record.user_id.value,
                             record.version,
                             record.payload,
                             record.signature,
                             record.expires_at_ms,
+                            None if record.endpoint is None else str(record.endpoint),
                         ),
                     )
                     self._conn.execute(

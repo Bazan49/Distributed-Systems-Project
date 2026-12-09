@@ -36,6 +36,7 @@ from source.application.use_cases.receive_messages import GapReport
 from source.application.use_cases.send_message import UnknownContactError
 from source.domain.contact_link import ContactLink
 from source.domain.contacts import ContactState
+from source.domain.endpoint import Endpoint
 from source.domain.envelope import Envelope, MessageKind
 from source.domain.identifiers import Alias, ConversationId, MessageId, UserId
 from source.domain.messages import ReceivedMessage
@@ -361,13 +362,17 @@ def test_logout_stops_listening_for_direct_envelopes(world: World) -> None:
             self._inner = world.network.transport_for(user)
 
         def send_direct(
-            self, receiver: UserId, envelope: Envelope, timeout_ms: int
+            self,
+            receiver: UserId,
+            endpoint: Endpoint,
+            envelope: Envelope,
+            timeout_ms: int,
         ) -> DirectSendResult:
-            return self._inner.send_direct(receiver, envelope, timeout_ms)
+            return self._inner.send_direct(receiver, endpoint, envelope, timeout_ms)
 
-        def start_listening(self, on_envelope: Callable[[Envelope], None]) -> None:
+        def start_listening(self, on_envelope: Callable[[Envelope], None]) -> Endpoint:
             calls.append("start")
-            self._inner.start_listening(on_envelope)
+            return self._inner.start_listening(on_envelope)
 
         def stop_listening(self) -> None:
             calls.append("stop")

@@ -20,6 +20,7 @@ import pytest
 import ray
 
 from source.adapters.system.ray.ray_peer_transport import (
+    INBOX_ENDPOINT,
     INBOX_PREFIX,
     Inbox,
     RayPeerTransport,
@@ -76,7 +77,7 @@ def test_the_inbox_is_named_after_the_user(
     make_transport: TransportFactory, namespace: str
 ) -> None:
     assert inbox_name(BOB) == f"{INBOX_PREFIX}{BOB.value}"
-    make_transport(BOB).start_listening(lambda _e: None)
+    assert make_transport(BOB).start_listening(lambda _e: None) == INBOX_ENDPOINT
     assert ray.get_actor(inbox_name(BOB), namespace=namespace)
 
 
@@ -87,11 +88,11 @@ def test_a_switched_off_receiver_is_unreachable_so_the_mailbox_is_used(
     bob = make_transport(BOB)
     bob.start_listening(received.append)
     alice = make_transport(ALICE)
-    assert alice.send_direct(BOB, make_envelope(BOB), TIMEOUT_MS) is (
+    assert alice.send_direct(BOB, INBOX_ENDPOINT, make_envelope(BOB), TIMEOUT_MS) is (
         DirectSendResult.DELIVERED
     )
     bob.stop_listening()
-    assert alice.send_direct(BOB, make_envelope(BOB), TIMEOUT_MS) is (
+    assert alice.send_direct(BOB, INBOX_ENDPOINT, make_envelope(BOB), TIMEOUT_MS) is (
         DirectSendResult.UNREACHABLE
     )
     assert len(received) == 1
@@ -103,7 +104,9 @@ def test_a_slow_receiver_is_unreachable_after_the_deadline(
     release = threading.Event()
     make_transport(BOB).start_listening(lambda _e: release.wait(10))
     started = time.monotonic()
-    result = make_transport(ALICE).send_direct(BOB, make_envelope(BOB), 300)
+    result = make_transport(ALICE).send_direct(
+        BOB, INBOX_ENDPOINT, make_envelope(BOB), 300
+    )
     elapsed = time.monotonic() - started
     release.set()
     assert result is DirectSendResult.UNREACHABLE
@@ -115,13 +118,15 @@ def test_an_inbox_killed_under_the_receiver_makes_it_unreachable(
 ) -> None:
     make_transport(BOB).start_listening(lambda _e: None)
     ray.kill(ray.get_actor(inbox_name(BOB), namespace=namespace), no_restart=True)
-    result = make_transport(ALICE).send_direct(BOB, make_envelope(BOB), TIMEOUT_MS)
+    result = make_transport(ALICE).send_direct(
+        BOB, INBOX_ENDPOINT, make_envelope(BOB), TIMEOUT_MS
+    )
     assert result is DirectSendResult.UNREACHABLE
 
 
 def test_negative_timeouts_are_rejected(make_transport: TransportFactory) -> None:
     with pytest.raises(ValueError):
-        make_transport(ALICE).send_direct(BOB, make_envelope(BOB), -1)
+        make_transport(ALICE).send_direct(BOB, INBOX_ENDPOINT, make_envelope(BOB), -1)
 
 
 def test_stop_listening_twice_is_harmless(make_transport: TransportFactory) -> None:

@@ -546,8 +546,9 @@ class ClientApp:
         #    refreshes the membership and collects the mailboxes at once.
         self._last_run_ms.clear()
 
-        # 4. Start taking direct envelopes: from now on peers can reach us.
-        peers.start_listening(self._on_direct)
+        # 4. Start taking direct envelopes, and announce where in the presence:
+        #    from now on peers can reach us.
+        directory.announce_endpoint(peers.start_listening(self._on_direct))
 
         # 5. Reload the ordering state of every contact, so the gap timers of
         #    messages waiting since the last session run again.

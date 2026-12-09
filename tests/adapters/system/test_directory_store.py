@@ -10,6 +10,7 @@ import pytest
 from source.adapters.system.directory_store import SQLiteDirectoryStore
 from source.application.ports import DirectoryStorePort
 from source.application.ports.errors import CorruptedStoreError, StoreError
+from source.domain.endpoint import Endpoint
 from source.domain.identifiers import UserId
 from tests.contracts.directory_store_contract import (
     ALICE,
@@ -38,6 +39,30 @@ def test_records_and_versions_survive_a_restart(tmp_path: Path) -> None:
     assert second.get(ALICE) == make_record(version=4)
     assert second.highest_version(UserId.from_public_key(b"x")) == 1  # purged, kept
     second.close()
+
+
+def test_a_database_without_the_endpoint_column_gets_it(tmp_path: Path) -> None:
+    """A node database created before v2 records opens, keeps its rows and stores endpoints."""
+    path = tmp_path / "node.db"
+    with closing(sqlite3.connect(path)) as raw, raw:
+        raw.execute(
+            "CREATE TABLE directory_records (user_id TEXT PRIMARY KEY,"
+            " version INTEGER NOT NULL, payload BLOB NOT NULL,"
+            " signature BLOB NOT NULL, expires_at_ms INTEGER NOT NULL) WITHOUT ROWID"
+        )
+        raw.execute(
+            "INSERT INTO directory_records VALUES (?, ?, ?, ?, ?)",
+            (ALICE.value, 1, b"presence", b"sig", NOW + 100),
+        )
+    store = SQLiteDirectoryStore(path)
+    assert store.get(ALICE) == make_record(version=1)
+    newer = make_record(version=2, endpoint=Endpoint("dev-a", 7100))
+    store.put(newer)
+    assert store.get(ALICE) == newer
+    store.close()
+    reopened = SQLiteDirectoryStore(path)
+    assert reopened.get(ALICE) == newer
+    reopened.close()
 
 
 def test_a_killed_process_loses_no_accepted_record(tmp_path: Path) -> None:
@@ -107,6 +132,7 @@ def test_the_store_can_be_used_from_several_threads(tmp_path: Path) -> None:
         "version = 'abc'",  # SQLite accepts text in an INTEGER column
         "signature = 'not bytes'",
         "payload = x''",
+        "endpoint = 'Not An Endpoint'",
     ],
 )
 def test_a_damaged_record_is_reported_not_returned(tmp_path: Path, damage: str) -> None:

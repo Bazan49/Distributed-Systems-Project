@@ -38,6 +38,7 @@ from source.application.use_cases.membership import MembershipService
 from source.application.use_cases.quorum import QuorumClient
 from source.application.use_cases.receive_messages import ReceiveMessagesService
 from source.application.use_cases.send_message import SendMessageService
+from source.domain.endpoint import Endpoint
 from source.domain.envelope import Envelope
 from source.domain.identifiers import ConversationId, UserId
 from source.domain.messages import OutgoingMessage
@@ -111,16 +112,23 @@ class FakeMailbox:
         return DepositResult(accepted)
 
 
+def endpoint_of(user_id: UserId) -> Endpoint:
+    return Endpoint(f"dev-{user_id.value[:8]}", 7100)
+
+
 @dataclass
 class FakePresence:
-    """Scriptable double of ``DirectoryClient``, reduced to ``is_online``."""
+    """Scriptable double of ``DirectoryClient``, reduced to ``direct_endpoint``."""
 
-    online: set[UserId] = field(default_factory=set)
+    endpoints: dict[UserId, Endpoint] = field(default_factory=dict)
     lookups: list[UserId] = field(default_factory=list)
 
-    def is_online(self, user_id: UserId) -> bool:
+    def goes_online(self, user_id: UserId, endpoint: Endpoint | None = None) -> None:
+        self.endpoints[user_id] = endpoint if endpoint else endpoint_of(user_id)
+
+    def direct_endpoint(self, user_id: UserId) -> Endpoint | None:
         self.lookups.append(user_id)
-        return user_id in self.online
+        return self.endpoints.get(user_id)
 
 
 # -- peers --------------------------------------------------------------------
@@ -131,19 +139,23 @@ class SpyPeers:
     """A peer transport that records calls and answers from a fixed rule."""
 
     reachable: set[UserId] = field(default_factory=set)
-    calls: list[tuple[UserId, int]] = field(default_factory=list)
+    calls: list[tuple[UserId, Endpoint, int]] = field(default_factory=list)
 
     def send_direct(
-        self, receiver: UserId, envelope: Envelope, timeout_ms: int
+        self,
+        receiver: UserId,
+        endpoint: Endpoint,
+        envelope: Envelope,
+        timeout_ms: int,
     ) -> DirectSendResult:
-        self.calls.append((receiver, timeout_ms))
+        self.calls.append((receiver, endpoint, timeout_ms))
         return (
             DirectSendResult.DELIVERED
             if receiver in self.reachable
             else DirectSendResult.UNREACHABLE
         )
 
-    def start_listening(self, on_envelope: object) -> None:  # pragma: no cover
+    def start_listening(self, on_envelope: object) -> Endpoint:  # pragma: no cover
         raise NotImplementedError
 
     def stop_listening(self) -> None:  # pragma: no cover
@@ -208,7 +220,7 @@ def outcomes(report: DeliveryReport) -> list[DeliveryOutcome]:
 
 
 def test_an_online_receiver_gets_it_directly_without_any_mailbox(world: World) -> None:
-    world.presence.online.add(BOB.user_id)
+    world.presence.goes_online(BOB.user_id)
     world.peers.reachable.add(BOB.user_id)
     message = world.queue()
 
@@ -217,12 +229,14 @@ def test_an_online_receiver_gets_it_directly_without_any_mailbox(world: World) -
     assert report.of(message.message_id) is DIRECT
     assert world.status(message).status is OutgoingStatus.DELIVERED
     assert world.mailbox.deposited == []
-    assert world.peers.calls == [(BOB.user_id, POLICY.direct_timeout_ms)]
+    assert world.peers.calls == [
+        (BOB.user_id, endpoint_of(BOB.user_id), POLICY.direct_timeout_ms)
+    ]
 
 
 def test_a_failed_direct_send_falls_back_to_the_mailbox(world: World) -> None:
     """The plan's first criterion."""
-    world.presence.online.add(
+    world.presence.goes_online(
         BOB.user_id
     )  # presence says yes, the peer does not answer
     message = world.queue()
@@ -230,7 +244,9 @@ def test_a_failed_direct_send_falls_back_to_the_mailbox(world: World) -> None:
     report = world.delivery.deliver_due()
 
     assert report.of(message.message_id) is MAILBOX
-    assert world.peers.calls == [(BOB.user_id, POLICY.direct_timeout_ms)]
+    assert world.peers.calls == [
+        (BOB.user_id, endpoint_of(BOB.user_id), POLICY.direct_timeout_ms)
+    ]
     assert world.mailbox.deposited == [message.envelope]
     stored = world.status(message)
     assert stored.status is OutgoingStatus.ACCEPTED
@@ -258,7 +274,7 @@ def test_presence_is_looked_up_once_per_receiver_per_round(world: World) -> None
 def test_after_a_direct_miss_the_rest_of_the_round_skips_the_direct_path(
     world: World,
 ) -> None:
-    world.presence.online.add(BOB.user_id)
+    world.presence.goes_online(BOB.user_id)
     for i in range(3):
         world.queue(BOB, f"b{i}")
 
@@ -597,8 +613,7 @@ def test_end_to_end_direct_and_mailbox_paths() -> None:
     assert outcomes(delivery.deliver_due()) == [MAILBOX, MAILBOX]
 
     # Bob comes online and announces it.
-    bob_transport.start_listening(bob_listener)
-    presence.online.add(BOB.user_id)
+    presence.goes_online(BOB.user_id, bob_transport.start_listening(bob_listener))
     sender.send_text(alice, BOB.user_id, "tres")
     assert outcomes(delivery.deliver_due()) == [DIRECT]
 
@@ -693,7 +708,9 @@ class LiveSystem:
             if not self.bob_receiver.receive(self.bob_session, envelope).acknowledge:
                 raise RuntimeError("not accepted")
 
-        self.bob_transport.start_listening(listener)
+        self.bob_directory.announce_endpoint(
+            self.bob_transport.start_listening(listener)
+        )
         assert self.bob_directory.publish().accepted
 
     def bob_pending_in_mailbox(self) -> int:
@@ -749,6 +766,19 @@ def test_live_an_online_receiver_gets_it_directly(live: LiveSystem) -> None:
     assert live.status(message) is OutgoingStatus.DELIVERED
     assert live.bob_history() == ["hola"]
     assert live.bob_pending_in_mailbox() == 0  # never touched a mailbox
+
+
+def test_live_a_presence_without_endpoint_means_the_mailbox(
+    live: LiveSystem,
+) -> None:
+    """Bob is online, but his record announces no endpoint: there is nowhere
+    to try the direct path."""
+    live.bob_transport.start_listening(lambda _e: None)
+    assert live.bob_directory.publish().accepted
+    live.send("hola")
+
+    assert outcomes(live.delivery.deliver_due()) == [MAILBOX]
+    assert live.bob_pending_in_mailbox() == 1
 
 
 def test_live_an_expired_presence_means_the_mailbox(live: LiveSystem) -> None:
