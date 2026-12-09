@@ -1,7 +1,14 @@
 {
+  "version": 1,
+  "nodes": [
+    {"id": "node-1", "address": "127.0.0.1:7101"},
+    {"id": "node-2", "address": "127.0.0.1:7102"},
+    {"id": "node-3", "address": "127.0.0.1:7103"},
+    {"id": "node-4", "address": "127.0.0.1:7104"},
+    {"id": "node-5", "address": "127.0.0.1:7105"}
+  ],
+  "seeds": ["node-1", "node-2", "node-3"],
   "namespace": "mensajeria",
   "data_dir": "../data/cluster",
-  "nodes": ["node-1", "node-2", "node-3"],
-  "seeds": ["node-1", "node-2"],
   "clients": []
 }

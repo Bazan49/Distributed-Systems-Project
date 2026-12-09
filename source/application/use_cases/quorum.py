@@ -4,7 +4,8 @@
 * ``deposit_outgoing``: the same for a message of the send queue. It is marked
   ACCEPTED only if the quorum was reached; otherwise it stays QUEUED.
 * ``collect`` / ``acknowledge``: ask every live node that may hold the
-  receiver's mailbox, merge what they return, and later ask them all to delete.
+  receiver's mailbox, merge what they return, and later ask them all to
+  delete, without waiting for their answers.
 * ``publish_record`` / ``resolve``: the same quorum for directory records; on
   read, the highest valid version wins.
 
@@ -191,7 +192,11 @@ class QuorumClient:
         targets = self._read_targets(request.receiver)
         if not targets:
             return CollectResult(envelopes=(), answered_by=(), asked=())
-        replies = self._gateway.collect(targets, request, self._policy.timeout_ms)
+        # Every target is still required (wait for all). The read quorum, R,
+        # is a later step: the port already takes it.
+        replies = self._gateway.collect(
+            targets, request, len(targets), self._policy.timeout_ms
+        )
         self._observe(replies)
         return CollectResult(
             envelopes=tuple(merge_envelopes(replies)),
@@ -202,18 +207,18 @@ class QuorumClient:
     def acknowledge(self, request: MailboxRequest) -> tuple[NodeId, ...]:
         """Ask every live node of the receiver to delete the listed envelopes.
 
-        Returns the nodes that confirmed. A node that missed it (down) may
-        return those envelopes again later; the receiver drops them as
-        duplicates and acknowledges again.
+        Does not wait for the nodes (see ``NodeGatewayPort.acknowledge``), so
+        it returns the nodes ASKED, not the ones that confirmed, and it tells
+        membership nothing. A node that missed it (down) may return those
+        envelopes again later; the receiver drops them as duplicates and
+        acknowledges again.
         """
         if request.action is not MailboxAction.ACKNOWLEDGE:
             raise ValueError("acknowledge needs an ACKNOWLEDGE request")
         targets = self._read_targets(request.receiver)
-        if not targets:
-            return ()
-        replies = self._gateway.acknowledge(targets, request, self._policy.timeout_ms)
-        self._observe(replies)
-        return tuple(confirmations(replies))
+        if targets:
+            self._gateway.acknowledge(targets, request, self._policy.timeout_ms)
+        return tuple(targets)
 
     # ---- directory ----
     def publish_record(self, record: DirectoryRecord) -> WriteResult:
@@ -241,7 +246,7 @@ class QuorumClient:
         if not targets:
             return None
         replies = self._gateway.resolve_record(
-            targets, user_id, self._policy.timeout_ms
+            targets, user_id, len(targets), self._policy.timeout_ms
         )
         self._observe(replies)
         now = self._clock.now_ms()

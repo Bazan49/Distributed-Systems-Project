@@ -261,12 +261,32 @@ def test_acknowledge_deletes_the_messages_from_every_live_node(
     message = make_outgoing()
     cluster.client.deposit(message.envelope)
 
-    confirmed = cluster.client.acknowledge(
+    asked = cluster.client.acknowledge(
         ack_request(BOB, cluster.clock.now_ms(), [message.message_id])
     )
 
-    assert set(confirmed) == set(THREE)
+    assert set(asked) == set(THREE)
     assert cluster.bob_collects() == []
+
+
+def test_acknowledge_with_a_dead_node_returns_and_tells_membership_nothing(
+    cluster: Cluster,
+) -> None:
+    """It does not wait for answers, so it cannot judge who is alive."""
+    message = make_outgoing()
+    dead = cluster.client.deposit(message.envelope).confirmed_by[0]  # has a copy
+    cluster.gateway.set_down(dead)
+    before = {n: cluster.membership.get_state(n) for n in THREE}
+
+    asked = cluster.client.acknowledge(
+        ack_request(BOB, cluster.clock.now_ms(), [message.message_id])
+    )
+
+    assert set(asked) == set(THREE)
+    assert {n: cluster.membership.get_state(n) for n in THREE} == before
+    cluster.gateway.set_up(dead)
+    # The dead node kept its copy: it comes back at the next collect.
+    assert cluster.bob_collects() == [message.envelope]
 
 
 def test_a_node_that_refuses_a_request_stays_alive(cluster: Cluster) -> None:
@@ -341,7 +361,11 @@ class _LyingGateway(InMemoryNodeGateway):
         self._lie = lie
 
     def resolve_record(
-        self, nodes: Sequence[NodeId], user_id: UserId, timeout_ms: int
+        self,
+        nodes: Sequence[NodeId],
+        user_id: UserId,
+        required: int,
+        timeout_ms: int,
     ) -> list[NodeReply[DirectoryRecord | None]]:
         return [NodeReply(node=n, ok=True, value=self._lie) for n in nodes]
 

@@ -229,7 +229,7 @@ def test_launching_again_picks_up_the_data(tmp_path: Path, namespace: str) -> No
             sign=lambda data: crypto.sign(bob.private_key, data),
         )
         held = RayNodeGateway(config.nodes, namespace).collect(
-            config.nodes, request, 10_000
+            config.nodes, request, len(config.nodes), 10_000
         )
         assert all(r.ok and r.value == [envelope] for r in held)
     finally:

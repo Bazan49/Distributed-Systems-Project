@@ -25,6 +25,11 @@ class NodeGatewayPort(Protocol):
       ``error`` and ``refused=True``: it is alive, and membership must not
       count it as a failure. The caller must not retry the same signed request.
     * The result has at most one reply per node asked.
+    * Calls with ``required`` (every write and every read) return as soon as
+      ``required`` nodes answered OK, or when all answered or the deadline
+      passed, whichever happens first. The nodes still pending are left out
+      of the result and their calls are not cancelled: cancelling does not
+      undo anything.
     * Envelopes, mailbox requests and records cross the boundary as domain
       objects. Adapters that cross a process boundary should send
       ``to_bytes()`` and rebuild with ``from_bytes()``, which strictly
@@ -55,22 +60,32 @@ class NodeGatewayPort(Protocol):
         ...
 
     def collect(
-        self, nodes: Sequence[NodeId], request: MailboxRequest, timeout_ms: int
+        self,
+        nodes: Sequence[NodeId],
+        request: MailboxRequest,
+        required: int,
+        timeout_ms: int,
     ) -> list[NodeReply[list[Envelope]]]:
-        """Fetch pending envelopes of ``request.receiver`` from every node (wait for all).
+        """Fetch the pending envelopes of ``request.receiver`` (a quorum read).
 
-        ``request`` must be a COLLECT signed by the receiver (see
-        ``source.domain.mailbox_access``); the same request goes to every node.
+        Same early-return rule as ``deposit``: with ``required`` equal to the
+        number of nodes it waits for all of them. ``request`` must be a
+        COLLECT signed by the receiver (see ``source.domain.mailbox_access``);
+        the same request goes to every node.
         """
         ...
 
     def acknowledge(
         self, nodes: Sequence[NodeId], request: MailboxRequest, timeout_ms: int
-    ) -> list[NodeReply[int]]:
-        """Ask every node to delete the envelopes listed in ``request``.
+    ) -> None:
+        """Ask every node to delete the envelopes listed in ``request``. Does not wait.
 
-        ``request`` must be an ACKNOWLEDGE signed by the receiver. Each OK
-        reply carries how many of those envelopes the node still had.
+        ``request`` must be an ACKNOWLEDGE signed by the receiver. The call
+        returns as soon as the request is on its way to every node, without
+        waiting for any answer: a dead or slow node cannot hold the client
+        back. Each call still has ``timeout_ms`` in the background. Nothing is
+        lost if a node misses it: that node returns the envelopes at the next
+        collect, the receiver drops them as duplicates and acknowledges again.
         """
         ...
 
@@ -89,7 +104,15 @@ class NodeGatewayPort(Protocol):
         ...
 
     def resolve_record(
-        self, nodes: Sequence[NodeId], user_id: UserId, timeout_ms: int
+        self,
+        nodes: Sequence[NodeId],
+        user_id: UserId,
+        required: int,
+        timeout_ms: int,
     ) -> list[NodeReply[DirectoryRecord | None]]:
-        """Read the record of ``user_id`` from every node (the domain keeps the highest version)."""
+        """Read the record of ``user_id`` (a quorum read; the domain keeps the highest version).
+
+        Same early-return rule as ``deposit``. A node without a record for the
+        user answers OK with ``None``, and that counts towards ``required``.
+        """
         ...

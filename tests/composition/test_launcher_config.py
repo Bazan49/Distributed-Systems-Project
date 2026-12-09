@@ -129,7 +129,83 @@ def test_load_config_reports_a_missing_or_broken_file(tmp_path: Path) -> None:
 def test_the_default_configuration_of_the_repository_is_valid() -> None:
     cfg = load_config(Path(__file__).parents[2] / DEFAULT_CONFIG)
     # Only the infrastructure: users start their own devices from the CLI.
-    assert len(cfg.nodes) == 3 and cfg.clients == ()
+    assert len(cfg.nodes) == 5 and cfg.clients == ()
+    # Phase 2: every node has an address, and the list has a version.
+    assert cfg.cluster is not None and cfg.cluster.version >= 1
+    # Three seeds: a new client still finds the list with two nodes down.
+    assert len(cfg.seeds) == 3
+
+
+def with_addresses(**overrides: Any) -> dict[str, Any]:
+    raw: dict[str, Any] = {
+        "version": 1,
+        "nodes": [
+            {"id": "node-1", "address": "127.0.0.1:7101"},
+            {"id": "node-2", "address": "127.0.0.1:7102"},
+            {"id": "node-3", "address": "127.0.0.1:7103"},
+        ],
+        "seeds": ["node-2"],
+    }
+    raw.update(overrides)
+    return raw
+
+
+def test_nodes_with_addresses_are_read_with_their_version() -> None:
+    cfg = parse_config(with_addresses(), BASE)
+    assert cfg.nodes == (NodeId("node-1"), NodeId("node-2"), NodeId("node-3"))
+    assert cfg.seeds == (NodeId("node-2"),)
+    assert cfg.cluster is not None and cfg.cluster.version == 1
+    assert str(cfg.cluster.address_of(NodeId("node-3"))) == "127.0.0.1:7103"
+
+
+def test_a_plain_list_of_ids_has_no_addresses() -> None:
+    assert parse_config(config(), BASE).cluster is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        (config(version=1), "version goes with nodes that have an address"),
+        ({k: v for k, v in with_addresses().items() if k != "version"}, "version"),
+        ({k: v for k, v in with_addresses().items() if k != "seeds"}, "seeds"),
+        (with_addresses(version=0), "version"),
+        (
+            with_addresses(
+                nodes=[
+                    {"id": "node-1", "address": "127.0.0.1:7101"},
+                    {"id": "node-1", "address": "127.0.0.1:7102"},
+                ],
+                seeds=["node-1"],
+            ),
+            "repeated node id",
+        ),
+        (
+            with_addresses(
+                nodes=[
+                    {"id": "node-1", "address": "127.0.0.1:7101"},
+                    {"id": "node-2", "address": "127.0.0.1:7101"},
+                ],
+                seeds=["node-1"],
+            ),
+            "same address",
+        ),
+        (
+            with_addresses(nodes=[{"id": "node-1", "address": "127.0.0.1:99999"}]),
+            "port",
+        ),
+        (
+            with_addresses(nodes=[{"id": "node-1", "address": "localhost"}]),
+            "host:port",
+        ),
+        (with_addresses(nodes=["node-1", {"id": "node-2"}]), "exactly"),
+        (with_addresses(seeds=["node-9"]), "unknown"),
+    ],
+)
+def test_nodes_with_addresses_are_checked_by_the_domain_rules(
+    raw: Any, message: str
+) -> None:
+    with pytest.raises(ConfigError, match=message):
+        parse_config(raw, BASE)
 
 
 def test_resolve_factory_finds_a_function_or_explains_why_not() -> None:
