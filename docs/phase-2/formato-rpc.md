@@ -9,8 +9,9 @@
 +----------------------+------------------------------+
 ```
 
-- `MAX_FRAME_BYTES = 1 MiB` (1 048 576). Cabe un sobre máximo (128 KiB, unos
-  171 KiB en base64) varias veces.
+- `MAX_FRAME_BYTES = 1 MiB` (1 048 576), en `source/domain/node_replies.py`.
+  Cabe un sobre máximo (128 KiB, unos 171 KiB en base64) varias veces; una
+  recogida que no cabe se recorta (sección 4.1).
 - Longitud `0` o mayor que el máximo: el receptor **no lee el
   contenido**, responde `rejected`/`malformed` con `id: null` y cierra la
   conexión.
@@ -82,6 +83,39 @@ Las respuestas pueden llegar en otro orden que las peticiones: el cliente las
 empareja por `id` e ignora las que no reconoce, por ejemplo las de una
 petición cuyo plazo ya venció.
 
+### 4.1 Qué va dentro de `result` y de `error`
+
+Lo define `source/domain/node_replies.py` (tarea 0.4b). Los bytes de
+`result` son JSON canónico:
+
+```json
+{"node":"node-2","v":1,"value":"stored"}
+```
+
+`node` es quien respondió: el cliente comprueba que es el nodo al que llamó,
+para que una dirección mal configurada (dos ids en un mismo puerto) no haga
+contar dos veces a un nodo en el quórum. `value` depende del método:
+
+| Método | `value` |
+|---|---|
+| `ping` | `null` |
+| `deposit` | `"stored"` o `"already_present"` |
+| `collect` | lista de sobres, cada uno en base64 de su `to_bytes` |
+| `acknowledge` | cuántos de los sobres indicados tenía el nodo |
+| `publish_record` | `true` |
+| `resolve_record` | `null`, o el registro en base64 de su `to_bytes` |
+| `list_nodes` | la lista de nodos, con la misma forma que `config/cluster.json` |
+
+- La lectura es estricta: lo leído tiene que volver a escribirse en los
+  mismos bytes. Un byte alterado se rechaza, o se lee exactamente como llegó
+  (otro valor válido); nunca se acepta una forma «parecida».
+- `result` no puede pasar de 3/4 de la trama, porque viaja en base64. Si los
+  sobres pendientes no caben, el nodo envía solo los más antiguos que caben
+  (`fit_envelopes`); el resto llega en la siguiente recogida.
+- Un `result` que no se puede leer cuenta como «sin respuesta»
+  (`error="invalid answer: …"`, `refused=False`): ni suma al quórum ni prueba
+  que el nodo esté sano.
+
 ## 5. Los cuatro tipos de error
 
 Dos llegan en una respuesta del nodo y dos los detecta el
@@ -103,7 +137,7 @@ cliente porque no hay respuesta. Todos se traducen a un `NodeReply` (en
   es una respuesta, no un fallo». Por eso los dos usan `refused=True`, que es
   lo que hoy ya hace `answered` en el quórum.
 
-## 6. Sin reintentos
+## 6. Sin reintentos y sin esperas inútiles
 
 - La capa RPC **nunca repite** una llamada. Si hay que repetir, lo
   decide la capa de arriba: la cola duradera del dispositivo, con espera
@@ -114,9 +148,14 @@ cliente porque no hay respuesta. Todos se traducen a un `NodeReply` (en
 - Cada petición al buzón lleva un **nonce nuevo**, así que un reintento es
   una petición nueva, no la misma repetida: el nodo rechaza como repetido
   (`rejected`/`denied`) un nonce que ya vio.
+- **Confirmación sin esperar** (`acknowledge`): se envía a todos los nodos y
+  se vuelve sin leer ninguna respuesta. Un nodo caído no retiene al
+  cliente; si no la recibió, devuelve esos sobres en la siguiente recogida,
+  el receptor los descarta por id y confirma otra vez.
 - **Varias llamadas en paralelo**: salen a la vez con un plazo total.
   Cada una envía como `deadline_ms` lo que **queda** de ese plazo, y se
-  responde en cuanto hay las respuestas válidas necesarias. Las que siguen
+  responde en cuanto hay las respuestas válidas necesarias (`required`:
+  W para escribir, R para leer). Las que siguen
   pendientes no se cancelan, porque cancelar no deshace; si llegan, se
   ignoran.
 

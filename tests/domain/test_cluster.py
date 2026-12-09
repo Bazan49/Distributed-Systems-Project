@@ -7,7 +7,8 @@ from typing import Any
 import pytest
 
 from source.domain.canonical import FormatError
-from source.domain.cluster import ClusterMap, NodeAddress, parse_cluster_map
+from source.domain.cluster import ClusterMap, parse_cluster_map, parse_node_address
+from source.domain.endpoint import Endpoint
 from source.domain.node_id import NodeId
 
 
@@ -28,7 +29,7 @@ def test_a_valid_list_is_read_as_written() -> None:
     assert cmap.version == 1
     assert cmap.node_ids == tuple(NodeId(f"node-{i}") for i in range(1, 6))
     assert cmap.seeds == (NodeId("node-1"), NodeId("node-2"), NodeId("node-3"))
-    assert cmap.address_of(NodeId("node-4")) == NodeAddress("127.0.0.1", 7104)
+    assert cmap.address_of(NodeId("node-4")) == Endpoint("127.0.0.1", 7104)
     with pytest.raises(KeyError):
         cmap.address_of(NodeId("node-9"))
 
@@ -46,14 +47,12 @@ def test_the_json_form_goes_there_and_back() -> None:
         ("127.0.0.1:7101", "127.0.0.1", 7101),
         ("node-1:7100", "node-1", 7100),  # a Docker container name
         ("msg.example.org:1", "msg.example.org", 1),
-        ("[::1]:65535", "::1", 65535),
-        ("[2001:db8:0:0:0:0:0:1]:80", "2001:db8::1", 80),  # kept compressed
     ],
 )
-def test_valid_addresses(text: str, host: str, port: int) -> None:
-    address = NodeAddress.parse(text)
-    assert (address.host, address.port) == (host, port)
-    assert NodeAddress.parse(str(address)) == address
+def test_valid_node_addresses(text: str, host: str, port: int) -> None:
+    address = parse_node_address(text)
+    assert address == Endpoint(host, port)
+    assert str(address) == text  # one text form only
 
 
 @pytest.mark.parametrize(
@@ -62,36 +61,19 @@ def test_valid_addresses(text: str, host: str, port: int) -> None:
         7101,  # not text
         "",
         "127.0.0.1",  # no port
-        "127.0.0.1:",
-        ":7101",  # no host
         "127.0.0.1:0",
         "127.0.0.1:65536",
         "127.0.0.1:07101",  # leading zero
-        "127.0.0.1:+80",
-        "127.0.0.1: 80",
-        "127.0.0.1:80x",
         "256.0.0.1:7101",  # not an IPv4 address
-        "127.0.0.01:7101",
-        "1.2.3:7101",
         "0.0.0.0:7101",  # nobody can connect to it
         "Node-1:7100",  # uppercase
-        "node_1:7100",
-        "-node:7100",
-        "node-:7100",
-        "node..1:7100",
-        "no de:7100",
-        ("a" * 64) + ":7100",  # a label longer than 63
-        "::1:7101",  # IPv6 without brackets
-        "[::1]",
-        "[::1]7101",
-        "[::1:7101",
-        "[nope]:7101",
-        "[::]:7101",
+        "[::1]:7101",  # IPv6 is not supported (as in Endpoint)
     ],
 )
-def test_malformed_addresses_are_rejected(text: Any) -> None:
+def test_malformed_node_addresses_are_rejected(text: Any) -> None:
+    """The general rules are Endpoint's (test_endpoint.py); here, that they apply."""
     with pytest.raises(FormatError):
-        NodeAddress.parse(text)
+        parse_node_address(text)
 
 
 def node(node_id: Any, address: Any) -> dict[str, Any]:
@@ -135,12 +117,6 @@ def node(node_id: Any, address: Any) -> dict[str, Any]:
                 seeds=["node-1"],
             ),
             "same address",
-        ),
-        (
-            cluster(
-                nodes=[node("node-1", "[::1]:7101"), node("node-2", "[0::1]:7101")]
-            ),
-            "same address",  # two spellings of one address
         ),
         (cluster(seeds=[]), "seeds"),
         (cluster(seeds="node-1"), "seeds"),

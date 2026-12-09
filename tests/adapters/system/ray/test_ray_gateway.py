@@ -135,7 +135,9 @@ def test_with_two_of_three_it_returns_early_but_the_third_still_stores(
     # The call to the third node was not cancelled: it ends up holding a copy.
     def three_copies() -> bool:
         request = collect_request(BOB, ray_harness.clock.now_ms())
-        held = gateway.collect(ray_harness.nodes, request, TIMEOUT_MS)
+        held = gateway.collect(
+            ray_harness.nodes, request, len(ray_harness.nodes), TIMEOUT_MS
+        )
         return sum(r.ok and r.value == [envelope] for r in held) == 3
 
     _wait_until(three_copies, "the third node stores the envelope")
@@ -256,10 +258,10 @@ def test_an_answer_from_the_wrong_node_is_rejected(fake_node: Any) -> None:
 def test_malformed_values_from_a_node_are_rejected(fake_node: Any) -> None:
     node, gateway = fake_node("honest")
     request = collect_request(BOB, SystemClock().now_ms())
-    [collected] = gateway.collect([node], request, TIMEOUT_MS)
-    [acked] = gateway.acknowledge([node], request, TIMEOUT_MS)
+    [collected] = gateway.collect([node], request, 1, TIMEOUT_MS)
     assert not collected.ok and collected.error.startswith("invalid answer")
-    assert not acked.ok and acked.error.startswith("invalid answer")
+    # acknowledge does not read answers, so a bad one cannot reach the client.
+    gateway.acknowledge([node], request, TIMEOUT_MS)
 
 
 def test_a_node_without_an_actor_is_down_not_unknown() -> None:

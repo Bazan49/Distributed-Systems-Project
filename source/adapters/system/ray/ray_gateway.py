@@ -12,7 +12,7 @@ How a call works
    block: ``handle.method.remote(...)`` returns an ``ObjectRef`` at once).
 2. ``ray.wait`` waits for the answers, one by one, until:
 
-   * ``required`` nodes answered OK (writes: "2 of 3"), or
+   * ``required`` nodes answered OK (writes and reads: "2 of 3"), or
    * every node answered, or
    * the deadline (``timeout_ms`` for the WHOLE call) has passed.
 
@@ -108,12 +108,6 @@ def _envelopes(value: Any) -> list[Envelope]:
     if not isinstance(value, list) or not all(isinstance(v, bytes) for v in value):
         raise _InvalidAnswer("expected a list of envelopes as bytes")
     return [Envelope.from_bytes(raw) for raw in value]
-
-
-def _count(value: Any) -> int:
-    if not is_int(value) or value < 0:
-        raise _InvalidAnswer("expected a count")
-    return int(value)
 
 
 def _true(value: Any) -> bool:
@@ -336,18 +330,35 @@ class RayNodeGateway:
         )
 
     def collect(
-        self, nodes: Sequence[NodeId], request: MailboxRequest, timeout_ms: int
+        self,
+        nodes: Sequence[NodeId],
+        request: MailboxRequest,
+        required: int,
+        timeout_ms: int,
     ) -> list[NodeReply[list[Envelope]]]:
         return self._call(
-            nodes, "collect", (request.to_bytes(),), _envelopes, timeout_ms
+            nodes, "collect", (request.to_bytes(),), _envelopes, timeout_ms, required
         )
 
     def acknowledge(
         self, nodes: Sequence[NodeId], request: MailboxRequest, timeout_ms: int
-    ) -> list[NodeReply[int]]:
-        return self._call(
-            nodes, "acknowledge", (request.to_bytes(),), _count, timeout_ms
-        )
+    ) -> None:
+        """Send the request to every known node and return at once.
+
+        The actor calls run in the background; their answers are never read.
+        A node without an actor is skipped: it will hand the envelopes over
+        again at the next collect.
+        """
+        _check_timeout(timeout_ms)
+        data = request.to_bytes()
+        for node in dict.fromkeys(nodes):
+            handle = self._handle(node) if node in self._nodes else None
+            if handle is None:
+                continue
+            try:
+                handle.acknowledge.remote(data)
+            except RayError:  # the actor went away just now: same as missing
+                self._forget(node)
 
     def publish_record(
         self,
@@ -361,8 +372,17 @@ class RayNodeGateway:
         )
 
     def resolve_record(
-        self, nodes: Sequence[NodeId], user_id: UserId, timeout_ms: int
+        self,
+        nodes: Sequence[NodeId],
+        user_id: UserId,
+        required: int,
+        timeout_ms: int,
     ) -> list[NodeReply[DirectoryRecord | None]]:
         return self._call(
-            nodes, "resolve_record", (user_id.value,), _record_or_none, timeout_ms
+            nodes,
+            "resolve_record",
+            (user_id.value,),
+            _record_or_none,
+            timeout_ms,
+            required,
         )

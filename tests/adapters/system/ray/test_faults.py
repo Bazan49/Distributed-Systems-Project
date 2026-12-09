@@ -112,7 +112,7 @@ def collect_from(cluster: RunningCluster, node: str, keys: KeyPair) -> list[Enve
         limit=10,
         sign=lambda data: CRYPTO.sign(keys.private_key, data),
     )
-    [reply] = gateway(cluster).collect([NodeId(node)], request, TIMEOUT_MS)
+    [reply] = gateway(cluster).collect([NodeId(node)], request, 1, TIMEOUT_MS)
     assert reply.ok, reply.error
     return reply.value or []
 

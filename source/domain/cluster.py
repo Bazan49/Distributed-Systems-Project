@@ -16,91 +16,39 @@ JSON form (the ``version``, ``nodes`` and ``seeds`` keys of
       "seeds": ["node-1", "node-2"]
     }
 
-An address is ``host:port``: a lowercase host name, an IPv4 address, or an
-IPv6 address in brackets (``[::1]:7101``), and a port from 1 to 65535.
+Every address is an ``Endpoint`` (``source/domain/endpoint.py``), the same
+type and the same single text form as the device's address in its presence:
+a lowercase host name or a dotted IPv4 address, and a port from 1 to 65535.
+A node address also cannot be ``0.0.0.0``: a client has to connect to it.
 """
 
 from __future__ import annotations
 
-import ipaddress
-import re
 from dataclasses import dataclass
 from typing import Any
 
 from source.domain.canonical import FormatError, is_int, require_keys
+from source.domain.endpoint import Endpoint
 from source.domain.node_id import NodeId
 
-_PORT = re.compile(r"[1-9][0-9]{0,4}")  # no sign, no spaces, no leading zeros
-_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
-_MAX_HOST_NAME = 253
+# "Every interface": a server may bind it, but nobody can connect to it.
+_UNSPECIFIED = "0.0.0.0"  # noqa: S104 - compared, never bound
 
 
-@dataclass(frozen=True, order=True)
-class NodeAddress:
-    """Where a node listens: ``host`` and ``port``, already validated.
+def parse_node_address(text: Any) -> Endpoint:
+    """A node's address: an ``Endpoint`` a client can connect to.
 
-    ``host`` is kept in a single canonical form (an IPv6 address compressed,
-    without brackets), so two spellings of one address compare equal.
+    Raises:
+        FormatError: it is not the canonical ``host:port`` text, or it is
+            ``0.0.0.0``.
     """
-
-    host: str
-    port: int
-
-    @classmethod
-    def parse(cls, text: Any) -> NodeAddress:
-        """Read ``host:port``.
-
-        Raises:
-            FormatError: it is not text, or the host or the port is not valid.
-        """
-        if not isinstance(text, str):
-            raise FormatError("an address must be text like host:port")
-        if text.startswith("["):
-            close = text.find("]")
-            if close < 0 or text[close + 1 : close + 2] != ":":
-                raise FormatError(f"address {text!r}: expected [ipv6]:port")
-            host_text, port_text = text[1:close], text[close + 2 :]
-            host = _ipv6(host_text, text)
-        else:
-            host_text, sep, port_text = text.rpartition(":")
-            if not sep or ":" in host_text:
-                raise FormatError(f"address {text!r}: expected host:port")
-            host = _host(host_text, text)
-        if not _PORT.fullmatch(port_text) or int(port_text) > 65535:
-            raise FormatError(f"address {text!r}: the port must be 1 to 65535")
-        return cls(host, int(port_text))
-
-    def __str__(self) -> str:
-        host = f"[{self.host}]" if ":" in self.host else self.host
-        return f"{host}:{self.port}"
-
-
-def _ipv6(host: str, text: str) -> str:
     try:
-        address = ipaddress.IPv6Address(host)
+        address = Endpoint.parse(text)
     except ValueError as exc:
-        raise FormatError(f"address {text!r}: not a valid IPv6 address") from exc
-    if address.is_unspecified:
-        raise FormatError(f"address {text!r}: nobody can connect to [::]")
-    return address.compressed
-
-
-def _host(host: str, text: str) -> str:
-    """A host name or an IPv4 address."""
-    labels = host.split(".")
-    if labels[-1].isdigit():  # looks numeric: it must be a real IPv4 address
-        try:
-            address = ipaddress.IPv4Address(host)
-        except ValueError as exc:
-            raise FormatError(f"address {text!r}: not a valid IPv4 address") from exc
-        if address.is_unspecified:
-            raise FormatError(f"address {text!r}: nobody can connect to 0.0.0.0")
-        return str(address)
-    if len(host) > _MAX_HOST_NAME or not all(_LABEL.fullmatch(lb) for lb in labels):
-        raise FormatError(
-            f"address {text!r}: the host must be lowercase letters, digits, '-' and '.'"
-        )
-    return host
+        raise FormatError(f"address {text!r}: {exc}") from exc
+    if address.host == _UNSPECIFIED:
+        raise FormatError(f"address {text!r}: nobody can connect to 0.0.0.0")
+    return address
 
 
 @dataclass(frozen=True)
@@ -111,14 +59,14 @@ class ClusterMap:
     """
 
     version: int
-    nodes: tuple[tuple[NodeId, NodeAddress], ...]
+    nodes: tuple[tuple[NodeId, Endpoint], ...]
     seeds: tuple[NodeId, ...]
 
     @property
     def node_ids(self) -> tuple[NodeId, ...]:
         return tuple(node for node, _ in self.nodes)
 
-    def address_of(self, node: NodeId) -> NodeAddress:
+    def address_of(self, node: NodeId) -> Endpoint:
         """The address of ``node``. Raises ``KeyError`` if it is not in the list."""
         for known, address in self.nodes:
             if known == node:
@@ -167,15 +115,15 @@ def _node_id(value: Any, what: str) -> NodeId:
         raise FormatError(f"{what}: {value!r} is not a node id ({exc})") from exc
 
 
-def _nodes(value: Any) -> tuple[tuple[NodeId, NodeAddress], ...]:
+def _nodes(value: Any) -> tuple[tuple[NodeId, Endpoint], ...]:
     if not isinstance(value, list) or not value:
         raise FormatError('nodes must be a non-empty list of {"id", "address"}')
-    nodes: list[tuple[NodeId, NodeAddress]] = []
+    nodes: list[tuple[NodeId, Endpoint]] = []
     for entry in value:
         if not isinstance(entry, dict) or set(entry) != {"id", "address"}:
             raise FormatError('each node must be exactly {"id": ..., "address": ...}')
         node = _node_id(entry["id"], "nodes")
-        address = NodeAddress.parse(entry["address"])
+        address = parse_node_address(entry["address"])
         for known, known_address in nodes:
             if known == node:
                 raise FormatError(f"nodes: repeated node id {node}")

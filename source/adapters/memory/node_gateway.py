@@ -83,8 +83,8 @@ class InMemoryNodeGateway:
     ) -> list[NodeReply[T]]:
         """Run ``action`` on each distinct node and turn every outcome into a reply.
 
-        With ``required``, stop as soon as that many nodes answered OK, as
-        ``ray.wait(num_returns=required)`` would.
+        With ``required``, stop as soon as that many nodes answered OK, as a
+        real adapter returns when the quorum is reached.
         """
         replies: list[NodeReply[T]] = []
         ok_count = 0
@@ -133,14 +133,20 @@ class InMemoryNodeGateway:
         return self._call(nodes, lambda n: n.mailbox.deposit(envelope), required)
 
     def collect(
-        self, nodes: Sequence[NodeId], request: MailboxRequest, timeout_ms: int
+        self,
+        nodes: Sequence[NodeId],
+        request: MailboxRequest,
+        required: int,
+        timeout_ms: int,
     ) -> list[NodeReply[list[Envelope]]]:
-        return self._call(nodes, lambda n: n.mailbox.collect(request))
+        return self._call(nodes, lambda n: n.mailbox.collect(request), required)
 
     def acknowledge(
         self, nodes: Sequence[NodeId], request: MailboxRequest, timeout_ms: int
-    ) -> list[NodeReply[int]]:
-        return self._call(nodes, lambda n: n.mailbox.acknowledge(request))
+    ) -> None:
+        # In memory "sending" and "answering" are the same step; what matters
+        # for the port is that no answer comes back and nothing is raised.
+        self._call(nodes, lambda n: n.mailbox.acknowledge(request))
 
     def publish_record(
         self,
@@ -152,6 +158,10 @@ class InMemoryNodeGateway:
         return self._call(nodes, lambda n: self._publish(n, record), required)
 
     def resolve_record(
-        self, nodes: Sequence[NodeId], user_id: UserId, timeout_ms: int
+        self,
+        nodes: Sequence[NodeId],
+        user_id: UserId,
+        required: int,
+        timeout_ms: int,
     ) -> list[NodeReply[DirectoryRecord | None]]:
-        return self._call(nodes, lambda n: n.directory.resolve(user_id))
+        return self._call(nodes, lambda n: n.directory.resolve(user_id), required)
