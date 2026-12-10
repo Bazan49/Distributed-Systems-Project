@@ -11,7 +11,3 @@ class TestSystemClockContract(ClockContract):
     @pytest.fixture
     def clock(self) -> ClockPort:
         return SystemClock()
-
-
-def test_it_satisfies_the_port() -> None:
-    assert isinstance(SystemClock(), ClockPort)

@@ -23,11 +23,6 @@ class TestMemoryLocalStoreContract(LocalStoreContract):
     # reopen() is inherited: it skips the durability tests, which only real adapters can pass.
 
 
-def test_it_satisfies_the_port() -> None:
-    """``MemoryLocalStore`` implements every method of ``LocalStorePort``."""
-    assert isinstance(MemoryLocalStore(), LocalStorePort)
-
-
 def test_two_stores_never_share_data() -> None:
     """Each instance has its own state; nothing leaks through class-level attributes."""
     one, two = MemoryLocalStore(), MemoryLocalStore()

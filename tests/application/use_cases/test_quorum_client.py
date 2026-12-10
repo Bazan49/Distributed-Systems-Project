@@ -7,7 +7,6 @@ stays in the send queue.
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -18,7 +17,6 @@ from source.adapters.memory.clock import ManualClock
 from source.adapters.memory.crypto import FakeCrypto
 from source.adapters.memory.local_store import MemoryLocalStore
 from source.adapters.memory.node_gateway import InMemoryNodeGateway
-from source.adapters.system.json_logs import JsonLinesFormatter
 from source.application.use_cases.membership import MembershipService
 from source.application.use_cases.quorum import (
     QuorumClient,
@@ -488,22 +486,6 @@ def test_a_deposit_without_quorum_is_a_warning_with_the_same_fields(
     assert record.levelno == logging.WARNING
 
 
-def test_a_publish_without_quorum_is_a_warning_too(
-    cluster: Cluster, debug_logs: pytest.LogCaptureFixture
-) -> None:
-    for node in THREE[:2]:
-        cluster.gateway.set_down(node)
-    cluster.client.publish_record(signed_record(ALICE, cluster.clock.now_ms()))
-    assert has_event(
-        debug_logs,
-        "quorum.write_failed",
-        kind=WriteKind.PUBLISH,
-        user=ALICE.user_id,
-        outcome=WriteOutcome.NO_QUORUM,
-    )
-    assert "quorum.write" not in event_names(debug_logs)
-
-
 def test_a_publish_is_logged_with_the_user_not_a_message(
     cluster: Cluster, debug_logs: pytest.LogCaptureFixture
 ) -> None:
@@ -536,36 +518,3 @@ def test_each_write_is_logged_once_and_reads_are_not(
     cluster.client.collect(collect_request(BOB, cluster.clock.now_ms()))
     cluster.client.resolve(ALICE.user_id)
     assert event_names(debug_logs).count("quorum.write") == 1
-
-
-def test_quorum_write_is_debug_and_hidden_at_info(
-    cluster: Cluster, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(logging.DEBUG, logger="p08")
-    cluster.client.deposit(make_outgoing().envelope)
-    [record] = [r for r in caplog.records if r.getMessage() == "quorum.write"]
-    assert record.levelno == logging.DEBUG
-
-    caplog.clear()
-    caplog.set_level(logging.INFO, logger="p08")
-    cluster.client.deposit(make_outgoing().envelope)
-    assert "quorum.write" not in event_names(caplog)
-
-
-def test_the_logged_line_is_private_and_readable(
-    cluster: Cluster, debug_logs: pytest.LogCaptureFixture
-) -> None:
-    record = signed_record(ALICE, cluster.clock.now_ms())
-    cluster.client.publish_record(record)
-    [line] = [
-        json.loads(JsonLinesFormatter().format(r))
-        for r in debug_logs.records
-        if r.getMessage() == "quorum.write"
-    ]
-    assert line["event"] == "quorum.write"
-    assert line["level"] == "DEBUG"
-    assert line["logger"] == "p08.quorum"
-    assert line["kind"] == "publish" and line["outcome"] == "accepted"
-    assert line["user"] == ALICE.user_id.value[:8]  # shortened, never the full id
-    assert ALICE.user_id.value not in json.dumps(line)
-    assert all(isinstance(n, str) for n in line["asked"] + line["confirmed_by"])

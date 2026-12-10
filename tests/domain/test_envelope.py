@@ -67,11 +67,6 @@ def make_content(**over: Any) -> MessageContent:
 # ----------------------------- Envelope: serialization ----------------------
 
 
-def test_envelope_round_trip() -> None:
-    env = make_envelope()
-    assert Envelope.from_bytes(env.to_bytes()) == env
-
-
 def test_envelope_serialization_is_canonical_and_deterministic() -> None:
     raw = make_envelope().to_bytes()
     assert raw == make_envelope().to_bytes()

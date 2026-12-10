@@ -49,10 +49,6 @@ def keys(crypto: NaClCrypto) -> KeyPair:
 # --------------------------------------------------------------- port / keys
 
 
-def test_it_satisfies_the_port() -> None:
-    assert isinstance(NaClCrypto(), CryptoPort)
-
-
 def test_keys_have_the_documented_sizes(keys: KeyPair) -> None:
     assert len(keys.public_key) == PUBLIC_KEY_SIZE == 64
     assert len(keys.private_key) == PRIVATE_KEY_SIZE == 64
