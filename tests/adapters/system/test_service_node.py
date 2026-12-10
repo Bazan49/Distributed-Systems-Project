@@ -1,13 +1,16 @@
 """Tests of ServiceNode WITHOUT Ray: the logic of the node, in-process.
 
-The restart itself is tested with real Ray in ``ray/test_ray_node_actor.py``.
-Here a "restart" is what Ray does: build a NEW ServiceNode with the same
-arguments over the same folder.
+Nothing here imports Ray (``test_the_node_does_not_import_ray`` checks it).
+A "restart" is what the process that runs the node does: build a NEW
+ServiceNode with the same arguments over the same folder. The restart of the
+Ray actor itself is tested in ``ray/test_ray_node_actor.py``.
 """
 
 from __future__ import annotations
 
 import logging
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -17,12 +20,10 @@ import pytest
 
 from source.adapters.memory.clock import ManualClock
 from source.adapters.memory.crypto import FakeCrypto
-from source.adapters.system.ray.ray_node import (
+from source.adapters.system.service_node import (
     DIRECTORY_DB,
     MAILBOX_DB,
     ServiceNode,
-    actor_name,
-    node_of_actor,
 )
 from source.application.ports.errors import StoreError
 from source.application.use_cases.directory import DEFAULT_MAX_LEASE_MS
@@ -84,12 +85,6 @@ def test_the_node_keeps_its_databases_in_its_own_folder(tmp_path: Path) -> None:
 def test_an_invalid_node_id_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         ServiceNode("Not A Node", str(tmp_path))
-    with pytest.raises(ValueError):
-        actor_name("../etc")
-
-
-def test_the_actor_name_is_derived_from_the_node_id() -> None:
-    assert actor_name("node-1") == "service-node-node-1"
 
 
 def test_ping_answers_ok_with_the_node_id(node: ServiceNode) -> None:
@@ -266,12 +261,6 @@ def test_the_node_tracks_its_peers(node: ServiceNode, clock: ManualClock) -> Non
 
 
 # ================= discovery =================
-def test_node_of_actor_reads_back_the_node_id() -> None:
-    assert node_of_actor(actor_name("node-3")) == NodeId("node-3")
-    assert node_of_actor("echo") is None  # some other actor
-    assert node_of_actor("service-node-Not Valid") is None
-
-
 def test_list_nodes_answers_the_registered_nodes_and_itself(
     tmp_path: Path, clock: ManualClock
 ) -> None:
@@ -286,6 +275,10 @@ def test_list_nodes_answers_the_registered_nodes_and_itself(
     )
     reply = node.list_nodes()
     assert reply.ok and reply.value == ["node-1", "node-2", "node-3"]
+
+
+def test_without_a_node_lister_it_knows_only_itself(node: ServiceNode) -> None:
+    assert node.list_nodes().value == ["node-1"]
 
 
 def test_list_nodes_leaves_out_peers_this_node_knows_are_dead(
@@ -325,7 +318,34 @@ def test_the_log_setup_runs_first_and_the_start_is_logged(
 
     assert seen_before_setup == [[]]  # it ran once, before any event
     assert has_event(caplog, "actor.started", node=NodeId("node-1"))
-    assert "actor.restarted" not in event_names(caplog)  # not a Ray restart
+    assert "actor.restarted" not in event_names(caplog)  # not a restart
+
+
+def test_a_restart_is_logged_as_such(
+    tmp_path: Path, clock: ManualClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Whoever runs the node says it is a new incarnation after a crash."""
+    caplog.set_level(logging.DEBUG, logger="p08")
+    ServiceNode(
+        "node-1",
+        str(tmp_path),
+        crypto=FakeCrypto(),
+        clock=clock,
+        purge_interval_ms=None,
+        restarted=True,
+    ).close()
+    assert has_event(caplog, "actor.restarted", node=NodeId("node-1"))
+    assert "actor.started" not in event_names(caplog)
+
+
+def test_the_node_does_not_import_ray() -> None:
+    """The phase-2 node must run in a process without Ray (task 1B.3)."""
+    code = (
+        "import sys\n"
+        "import source.adapters.system.service_node\n"
+        "assert not any(m == 'ray' or m.startswith('ray.') for m in sys.modules)\n"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)  # noqa: S603
 
 
 def test_the_node_events_reach_the_log(

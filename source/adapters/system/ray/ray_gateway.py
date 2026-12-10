@@ -2,7 +2,7 @@
 
 The client's quorum logic (``QuorumClient``) only knows the port. This adapter
 turns each port call into calls to the service-node actors of the Ray cluster
-(``ServiceNode`` in ``ray_node.py``) and turns whatever happens into
+(``RayServiceNode`` in ``ray_node.py``) and turns whatever happens into
 ``NodeReply`` values. The quorum logic never sees a Ray exception.
 
 How a call works
