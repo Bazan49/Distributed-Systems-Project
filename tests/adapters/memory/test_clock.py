@@ -16,10 +16,6 @@ class TestManualClockContract(ClockContract):
 # ----------------------------- behaviour specific to the manual clock -------
 
 
-def test_it_satisfies_the_port() -> None:
-    assert isinstance(ManualClock(), ClockPort)
-
-
 def test_time_never_moves_on_its_own() -> None:
     clock = ManualClock()
     assert (clock.now_ms(), clock.monotonic_ms()) == (

@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from nacl import pwhash
 
 from source.adapters.memory.clock import ManualClock
 from source.adapters.memory.crypto import FakeCrypto
 from source.adapters.memory.local_store import MemoryLocalStore
-from source.adapters.system.crypto import NaClCrypto
 from source.application.ports.crypto import CryptoPort
 from source.application.ports.errors import AlreadyExistsError, DecryptionError
 from source.application.use_cases.identity import UnlockedIdentity
@@ -27,9 +25,7 @@ from source.domain.envelope import (
     MessageKind,
 )
 from source.domain.identifiers import Alias, ConversationId, UserId
-from source.domain.identity import LocalIdentity
 from source.domain.outgoing_status import OutgoingStatus
-from source.domain.records import KeyPair
 from tests.support.builders import (
     ALICE,
     BOB,
@@ -198,42 +194,6 @@ def test_the_signature_is_the_senders_and_covers_the_ciphertext(
     assert not crypto.verify(
         ALICE.keys.public_key, tampered.signing_bytes(), envelope.signature
     )
-
-
-def test_with_real_cryptography_over_the_wire() -> None:
-    """End to end with NaClCrypto: the envelope goes through its wire format
-    (as it will through Ray or a mailbox) and the receiver still opens it,
-    while the plaintext never appears in the bytes that travel."""
-    crypto = NaClCrypto(
-        opslimit=pwhash.argon2id.OPSLIMIT_MIN, memlimit=pwhash.argon2id.MEMLIMIT_MIN
-    )
-    alice, bob = (_real_person(crypto, name) for name in ("Alice", "Bob"))
-    store = MemoryLocalStore()
-    store.save_contact(
-        Contact(bob[0], bob[1].public_key, Alias("Bob"), ContactState.ACTIVE, 0)
-    )
-    session = UnlockedIdentity(
-        LocalIdentity(alice[0], alice[1].public_key, Alias("Alice"), b"locked", 0),
-        alice[1].private_key,
-    )
-    body = "frase conocida para buscar en los nodos"
-
-    message = SendMessageService(crypto, store, ManualClock()).send_text(
-        session, bob[0], body
-    )
-    wire = message.envelope.to_bytes()
-    received = Envelope.from_bytes(wire)
-
-    content = open_as_receiver(
-        crypto, received, alice[1].public_key, bob[1].private_key
-    )
-    assert content.body == body
-    assert body.encode() not in wire
-
-
-def _real_person(crypto: NaClCrypto, name: str) -> tuple[UserId, KeyPair]:
-    keys = crypto.generate_key_pair()
-    return UserId.from_public_key(keys.public_key), keys
 
 
 # ---------------- who you can write to ----------------

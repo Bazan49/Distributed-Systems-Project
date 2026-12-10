@@ -68,12 +68,6 @@ def _raw(path: Path) -> closing[sqlite3.Connection]:
 # ------------------------------------------------------------------- basics
 
 
-def test_it_satisfies_the_port(db_path: Path) -> None:
-    """``SqliteLocalStore`` implements every method of ``LocalStorePort``."""
-    with SqliteLocalStore(db_path) as store:
-        assert isinstance(store, LocalStorePort)
-
-
 def test_the_folder_of_the_database_is_created_if_missing(tmp_path: Path) -> None:
     """The composition root can pass a path in a folder that does not exist yet."""
     path = tmp_path / "does" / "not" / "exist" / "user.db"

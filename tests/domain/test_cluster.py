@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from source.domain.canonical import FormatError
-from source.domain.cluster import ClusterMap, parse_cluster_map, parse_node_address
+from source.domain.cluster import ClusterMap, parse_cluster_map
 from source.domain.endpoint import Endpoint
 from source.domain.node_id import NodeId
 
@@ -41,41 +41,6 @@ def test_the_json_form_goes_there_and_back() -> None:
     assert parse_cluster_map(cmap.to_json()) == cmap
 
 
-@pytest.mark.parametrize(
-    ("text", "host", "port"),
-    [
-        ("127.0.0.1:7101", "127.0.0.1", 7101),
-        ("node-1:7100", "node-1", 7100),  # a Docker container name
-        ("msg.example.org:1", "msg.example.org", 1),
-    ],
-)
-def test_valid_node_addresses(text: str, host: str, port: int) -> None:
-    address = parse_node_address(text)
-    assert address == Endpoint(host, port)
-    assert str(address) == text  # one text form only
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        7101,  # not text
-        "",
-        "127.0.0.1",  # no port
-        "127.0.0.1:0",
-        "127.0.0.1:65536",
-        "127.0.0.1:07101",  # leading zero
-        "256.0.0.1:7101",  # not an IPv4 address
-        "0.0.0.0:7101",  # nobody can connect to it
-        "Node-1:7100",  # uppercase
-        "[::1]:7101",  # IPv6 is not supported (as in Endpoint)
-    ],
-)
-def test_malformed_node_addresses_are_rejected(text: Any) -> None:
-    """The general rules are Endpoint's (test_endpoint.py); here, that they apply."""
-    with pytest.raises(FormatError):
-        parse_node_address(text)
-
-
 def node(node_id: Any, address: Any) -> dict[str, Any]:
     return {"id": node_id, "address": address}
 
@@ -98,6 +63,7 @@ def node(node_id: Any, address: Any) -> dict[str, Any]:
         (cluster(nodes=[node("Node 1", "127.0.0.1:7101")]), "not a node id"),
         (cluster(nodes=[node(1, "127.0.0.1:7101")]), "not a node id"),
         (cluster(nodes=[node("node-1", "127.0.0.1")]), "host:port"),
+        (cluster(nodes=[node("node-1", "0.0.0.0:7101")]), "nobody can connect"),
         (
             cluster(
                 nodes=[

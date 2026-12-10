@@ -108,6 +108,15 @@ type = "forbidden"
 source_modules = ["source.domain"]
 forbidden_modules = ["ray", "sqlite3", "nacl", "os", "logging"]
 
+[[tool.importlinter.contracts]]
+name = "Phase 2 node and network code must not import Ray"
+type = "forbidden"
+source_modules = [
+    "source.adapters.system.service_node",
+    "source.adapters.system.net",
+]
+forbidden_modules = ["ray", "source.adapters.system.ray"]
+
 # ─── pytest ───────────────────────────────────────────────────
 [tool.pytest.ini_options]
 testpaths = ["tests"]
