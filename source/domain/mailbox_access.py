@@ -213,35 +213,25 @@ class MailboxRequest:
 
 
 class ReplayGuard:
-    """Remembers recent nonces so a captured request cannot be used twice.
+    """The time rules of single-use requests: freshness and nonce lifetime.
 
-    Pure: the caller passes the node's ``now_ms``. Memory is bounded by the
-    number of requests inside one window, because a nonce only needs to be
-    remembered while its request would still pass the freshness check.
-
-    Limitation: kept in memory, so a node restart forgets it; a request
-    captured less than ``max_skew_ms`` before the restart could be replayed
-    once. Acceptable for Phase 1 (documented in the decision log).
+    Pure: the caller passes the node's ``now_ms``. A request passes only if
+    its time is within ``max_skew_ms`` of the node's clock, and only once:
+    its nonce is recorded by the mailbox store (``remember_nonce``), which
+    keeps it on disk across restarts (decision D12). A nonce only needs to be
+    kept while its request could still pass the freshness check, which bounds
+    how many are kept at once.
     """
 
     def __init__(self, max_skew_ms: int = DEFAULT_MAX_SKEW_MS) -> None:
         if not is_int(max_skew_ms) or max_skew_ms < 1:
             raise ValueError("max_skew_ms must be a positive integer")
         self._max_skew = max_skew_ms
-        self._seen: dict[str, int] = {}  # nonce -> forget after (ms)
 
     def is_fresh(self, issued_at_ms: int, now_ms: int) -> bool:
         """Is the request time within the tolerated clock skew?"""
         return abs(now_ms - issued_at_ms) <= self._max_skew
 
-    def check_and_remember(self, nonce: str, issued_at_ms: int, now_ms: int) -> bool:
-        """True the first time a fresh ``nonce`` is seen; False if stale or repeated."""
-        self._forget_old(now_ms)
-        if not self.is_fresh(issued_at_ms, now_ms) or nonce in self._seen:
-            return False
-        self._seen[nonce] = issued_at_ms + self._max_skew
-        return True
-
-    def _forget_old(self, now_ms: int) -> None:
-        for nonce in [n for n, until in self._seen.items() if until < now_ms]:
-            del self._seen[nonce]
+    def forget_after_ms(self, issued_at_ms: int) -> int:
+        """The last moment the request can pass ``is_fresh``: keep its nonce until then."""
+        return issued_at_ms + self._max_skew

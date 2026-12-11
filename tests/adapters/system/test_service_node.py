@@ -223,6 +223,21 @@ def test_a_new_incarnation_over_the_same_folder_keeps_every_accepted_item(
     assert stale.error == "rejected_stale"  # the highest version survived too
 
 
+def test_a_repeated_nonce_is_refused_after_a_restart(
+    tmp_path: Path, clock: ManualClock
+) -> None:
+    """The plan's "done when" for task 1B.6 (decision D12)."""
+    first = make_node(tmp_path, clock)
+    raw = collect_request(BOB, clock.now_ms()).to_bytes()
+    assert first.collect(raw).ok
+    first.close()
+
+    second = make_node(tmp_path, clock)  # the same folder, a new process
+    replay = second.collect(raw)
+    assert replay.refused and replay.error == "replayed"
+    second.close()
+
+
 def test_nodes_with_the_same_data_dir_do_not_share_data(
     tmp_path: Path, clock: ManualClock
 ) -> None:

@@ -154,26 +154,18 @@ def test_new_nonces_are_valid_and_distinct() -> None:
     assert a != b and len(a) == 32
 
 
-def test_replay_guard_accepts_once() -> None:
+def test_replay_guard_accepts_only_fresh_times_both_ways() -> None:
     guard = ReplayGuard(max_skew_ms=1_000)
-    assert guard.check_and_remember("a" * 32, NOW, NOW)
-    assert not guard.check_and_remember("a" * 32, NOW, NOW + 500)
+    assert guard.is_fresh(NOW - 1_000, NOW) and guard.is_fresh(NOW + 1_000, NOW)
+    assert not guard.is_fresh(NOW - 1_001, NOW)
+    assert not guard.is_fresh(NOW + 1_001, NOW)
 
 
-def test_replay_guard_rejects_stale_requests_both_ways() -> None:
+def test_a_nonce_is_kept_while_its_request_could_still_pass() -> None:
     guard = ReplayGuard(max_skew_ms=1_000)
-    assert not guard.check_and_remember("a" * 32, NOW - 1_001, NOW)
-    assert not guard.check_and_remember("b" * 32, NOW + 1_001, NOW)
-    assert guard.check_and_remember("c" * 32, NOW - 1_000, NOW)
-
-
-def test_replay_guard_forgets_nonces_that_could_no_longer_pass() -> None:
-    guard = ReplayGuard(max_skew_ms=1_000)
-    guard.check_and_remember("a" * 32, NOW, NOW)
-    # Once the window has passed, the old request is stale anyway ...
-    assert not guard.check_and_remember("a" * 32, NOW, NOW + 1_001)
-    # ... and the guard no longer needs to remember it.
-    assert guard._seen == {}
+    until = guard.forget_after_ms(NOW)
+    assert guard.is_fresh(NOW, until)
+    assert not guard.is_fresh(NOW, until + 1)  # after that, stale anyway
 
 
 def test_replay_guard_rejects_a_bad_window() -> None:

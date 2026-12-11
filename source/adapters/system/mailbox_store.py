@@ -11,6 +11,10 @@ Survives process restarts. Implements the same contract as the in-memory version
   lock. SQLite errors are translated into ``StoreError``.
 * "Oldest first" means order of arrival (``arrival`` autoincrement), not order
   of expiry.
+* ``seen_nonces`` keeps the nonce of every accepted mailbox request until its
+  request is stale (``forget_after_ms``), so a replay is refused even after
+  the node restarts (decision D12). ``INSERT OR IGNORE`` on the primary key
+  makes "check and record" one atomic step.
 """
 
 from __future__ import annotations
@@ -37,6 +41,12 @@ CREATE INDEX IF NOT EXISTS idx_mailbox_v2_receiver
     ON mailbox_v2 (receiver_id, arrival);
 CREATE INDEX IF NOT EXISTS idx_mailbox_v2_expires
     ON mailbox_v2 (expires_at_ms);
+CREATE TABLE IF NOT EXISTS seen_nonces (
+    nonce            TEXT    PRIMARY KEY,
+    forget_after_ms  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_seen_nonces_forget
+    ON seen_nonces (forget_after_ms);
 """
 
 
@@ -125,4 +135,26 @@ class SQLiteMailboxStore:
                 )
             except sqlite3.Error as exc:
                 raise StoreError(f"cannot purge the mailbox: {exc}") from exc
+        return cursor.rowcount
+
+    def remember_nonce(self, nonce: str, forget_after_ms: int) -> bool:
+        with self._lock:
+            try:
+                cursor = self._conn.execute(
+                    "INSERT OR IGNORE INTO seen_nonces (nonce, forget_after_ms)"
+                    " VALUES (?, ?)",
+                    (nonce, int(forget_after_ms)),
+                )
+            except sqlite3.Error as exc:
+                raise StoreError(f"cannot record the nonce: {exc}") from exc
+        return cursor.rowcount > 0
+
+    def forget_nonces(self, now_ms: int) -> int:
+        with self._lock:
+            try:
+                cursor = self._conn.execute(
+                    "DELETE FROM seen_nonces WHERE forget_after_ms < ?", (int(now_ms),)
+                )
+            except sqlite3.Error as exc:
+                raise StoreError(f"cannot forget old nonces: {exc}") from exc
         return cursor.rowcount
