@@ -83,6 +83,22 @@ Para probar otros valores, cópialo a `config/cluster.local.json` (git lo
 ignora) y pásaselo a los dos: al lanzador como argumento y a la interfaz con
 `--config`.
 
+### Fase 2: un nodo sin Ray
+
+La Fase 2 sustituye Ray por un RPC propio sobre TCP. Un nodo de servicio ya
+puede ejecutarse como un proceso independiente:
+
+```bash
+python -m source.composition.node_main --node node-1
+```
+
+Escucha en el puerto de su dirección en `config/cluster.json`, guarda sus
+bases de datos en `data/cluster/nodes/node-1/`, escribe `READY node-1
+<dirección>` y se detiene limpiamente con `Ctrl+C`. Opciones: `--config`
+(otra configuración) y `--bind` (la interfaz en la que escucha, por ejemplo
+`0.0.0.0` en Docker). Los clientes todavía no hablan con él: eso llega con
+el gateway TCP.
+
 ## Interfaz web (Let'sTalk)
 
 Además de la interfaz de consola, cada dispositivo se puede usar desde el

@@ -82,6 +82,21 @@ To try other values, copy it to `config/cluster.local.json` (ignored by git)
 and pass it to both: to the launcher as an argument and to the interface with
 `--config`.
 
+### Phase 2: one node without Ray
+
+Phase 2 replaces Ray with our own RPC over TCP. A single service node can
+already run as its own process:
+
+```bash
+python -m source.composition.node_main --node node-1
+```
+
+It listens on the port of its address in `config/cluster.json`, keeps its
+databases in `data/cluster/nodes/node-1/`, prints `READY node-1 <address>`
+and stops cleanly with `Ctrl+C`. Options: `--config` (another configuration)
+and `--bind` (the interface to listen on, e.g. `0.0.0.0` in Docker). The
+clients do not talk to it yet: that comes with the TCP gateway.
+
 ## Web interface (Let'sTalk)
 
 Besides the terminal interface, each device can be used from the browser. The
