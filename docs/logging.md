@@ -121,6 +121,14 @@ como `[redacted]`.
 | `node.purged` / `node.purge_failed` | DEBUG / ERROR | Un nodo borra mensajes y registros caducados, o falla al hacerlo |
 | `actor.started` / `actor.restarted` | INFO / WARNING | Un nodo arranca, o Ray lo reinicia tras una caída |
 | `actor.call_timeout` | WARNING | Un nodo no respondió a tiempo a una llamada |
+| `node.call_timeout` | WARNING | Fase 2: un nodo no respondió a tiempo a una llamada por TCP (`method`, `timeout_ms`) |
+| `node.listening` / `node.stopped` | INFO | Fase 2: un nodo empieza a atender en su dirección (`address`), o se detiene |
+| `node.start_failed` | ERROR | Fase 2: un nodo no pudo arrancar (puerto ocupado, base de datos que no abre…) |
+| `rpc.bad_frame` | WARNING | Un servidor recibe una trama vacía o demasiado grande (`length`) y cierra la conexión |
+| `rpc.method_failed` | ERROR | Un método falló en el servidor; el cliente solo recibe `node_error`/`internal` |
+| `rpc.expired` | DEBUG | Una petición caducó en la cola del servidor: ni se ejecuta ni se responde |
+| `rpc.late_answer` | DEBUG | Llega una respuesta que nadie espera (su llamada ya agotó el plazo): se ignora |
+| `rpc.bad_response` | WARNING | Un servidor responde algo que no es nuestro RPC: se cierra la conexión |
 
 ### Vía directa e interfaz
 

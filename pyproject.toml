@@ -109,11 +109,13 @@ source_modules = ["source.domain"]
 forbidden_modules = ["ray", "sqlite3", "nacl", "os", "logging"]
 
 [[tool.importlinter.contracts]]
-name = "Phase 2 node and network code must not import Ray"
+name = "Phase 2 node, network and start-up code must not import Ray"
 type = "forbidden"
 source_modules = [
     "source.adapters.system.service_node",
     "source.adapters.system.net",
+    "source.composition.cluster_config",
+    "source.composition.node_main",
 ]
 forbidden_modules = ["ray", "source.adapters.system.ray"]
 

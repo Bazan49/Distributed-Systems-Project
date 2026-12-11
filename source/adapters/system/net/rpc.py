@@ -386,6 +386,10 @@ class RpcServer:
         if self._stop.is_set():
             return
         self._stop.set()
+        with contextlib.suppress(OSError):
+            # Wakes the accept thread at once on Linux; elsewhere it notices
+            # within its 0.2 s timeout.
+            self._listener.shutdown(socket.SHUT_RDWR)
         self._listener.close()
         with self._lock:
             connections = list(self._connections)

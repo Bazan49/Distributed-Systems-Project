@@ -1,0 +1,312 @@
+"""TcpNodeGateway against real nodes on free ports.
+
+Acceptance criterion (task 1B.5): it passes the contract of the port, the
+same ``NodeGatewayContract`` the in-memory and Ray gateways pass. Each node
+is a real ``ServiceNode`` with its SQLite files, served by ``NodeServer`` on
+a free port of 127.0.0.1.
+
+Plus what the contract cannot see: one deadline for the whole call, returning
+with 2 of 3 while the third call goes on, nodes that are slow, busy or lie,
+and learning the list of nodes from the seeds.
+"""
+
+from __future__ import annotations
+
+import logging
+import socket
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+
+from source.adapters.memory.crypto import FakeCrypto
+from source.adapters.system.clock import SystemClock
+from source.adapters.system.net.node_server import NodeServer
+from source.adapters.system.net.rpc import Refused, RpcServer
+from source.adapters.system.net.tcp_gateway import (
+    UNKNOWN_NODE,
+    DiscoveryError,
+    TcpNodeGateway,
+)
+from source.adapters.system.service_node import ServiceNode
+from source.application.ports import ClockPort, NodeGatewayPort
+from source.application.use_cases.membership import MembershipService
+from source.application.use_cases.quorum import QuorumClient
+from source.domain.cluster import ClusterMap, parse_cluster_map
+from source.domain.endpoint import Endpoint
+from source.domain.node_id import NodeId
+from source.domain.node_replies import (
+    PING,
+    TIMEOUT,
+    UNREACHABLE,
+    ErrorCode,
+    NodeError,
+    encode_result,
+)
+from tests.contracts.mailbox_store_contract import make_envelope
+from tests.contracts.node_gateway_contract import (
+    GatewayHarness,
+    NodeGatewayContract,
+    eventually,
+)
+from tests.support.builders import BOB, collect_request, make_outgoing
+from tests.support.logs import has_event
+
+TIMEOUT_MS = 2_000
+
+
+def free_ports(count: int) -> list[int]:
+    """Ports where nobody listens (they were free a moment ago)."""
+    sockets = [socket.socket() for _ in range(count)]
+    try:
+        for sock in sockets:
+            sock.bind(("127.0.0.1", 0))
+        return [sock.getsockname()[1] for sock in sockets]
+    finally:
+        for sock in sockets:
+            sock.close()
+
+
+def cluster_of(ports: dict[NodeId, int], seeds: int = 1) -> ClusterMap:
+    return parse_cluster_map(
+        {
+            "version": 1,
+            "nodes": [
+                {"id": node.value, "address": f"127.0.0.1:{port}"}
+                for node, port in ports.items()
+            ],
+            "seeds": [node.value for node in list(ports)[:seeds]],
+        }
+    )
+
+
+class TcpHarness:
+    """Three real nodes on free ports, plus the ability to stop and restart them."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.nodes = [NodeId(f"node-{i}") for i in (1, 2, 3)]
+        self.clock: ClockPort = SystemClock()
+        self.cluster = cluster_of(dict(zip(self.nodes, free_ports(3), strict=True)))
+        self._data_dir = data_dir
+        self.servers = {node: self._start(node) for node in self.nodes}
+        self.gateway: NodeGatewayPort = TcpNodeGateway(self.cluster)
+
+    def _start(self, node: NodeId) -> NodeServer:
+        """Serve ``node`` over its folder: started again, it finds its data."""
+        service = ServiceNode(
+            node.value, str(self._data_dir), crypto=FakeCrypto(), purge_interval_ms=None
+        )
+        address = self.cluster.address_of(node)
+        return NodeServer(service, self.cluster, address.host, address.port)
+
+    def set_down(self, node: NodeId) -> None:
+        """Stop the node: its port no longer answers."""
+        self.servers[node].close()
+
+    def set_up(self, node: NodeId) -> None:
+        self.servers[node] = self._start(node)
+
+    def close(self) -> None:
+        for server in self.servers.values():
+            server.close()
+        assert isinstance(self.gateway, TcpNodeGateway)
+        self.gateway.close()
+
+
+@pytest.fixture
+def tcp_harness(tmp_path: Path) -> Iterator[TcpHarness]:
+    harness = TcpHarness(tmp_path)
+    yield harness
+    harness.close()
+
+
+# ================= acceptance criterion: the contract =================
+class TestTcpNodeGateway(NodeGatewayContract):
+    @pytest.fixture
+    def harness(self, tcp_harness: TcpHarness) -> GatewayHarness:
+        return tcp_harness
+
+
+# ================= beyond the contract =================
+def test_with_two_of_three_it_returns_early_but_the_third_still_stores(
+    tcp_harness: TcpHarness,
+) -> None:
+    gateway = tcp_harness.gateway
+    envelope = make_envelope()
+    replies = gateway.deposit(tcp_harness.nodes, envelope, 2, TIMEOUT_MS)
+    assert sum(r.ok for r in replies) >= 2
+
+    def three_copies() -> bool:  # the third call was not cancelled
+        request = collect_request(BOB, tcp_harness.clock.now_ms())
+        held = gateway.collect(tcp_harness.nodes, request, 3, TIMEOUT_MS)
+        return sum(r.ok and r.value == [envelope] for r in held) == 3
+
+    assert eventually(three_copies)
+
+
+def test_a_stopped_node_is_unreachable_and_answers_again_when_it_returns(
+    tcp_harness: TcpHarness,
+) -> None:
+    node = tcp_harness.nodes[0]
+    gateway = tcp_harness.gateway
+    assert gateway.ping([node], TIMEOUT_MS)[0].ok  # a connection is now open
+    tcp_harness.set_down(node)
+    [down] = gateway.ping([node], TIMEOUT_MS)
+    assert not down.ok and not down.refused and down.error == UNREACHABLE
+    tcp_harness.set_up(node)
+    assert eventually(lambda: gateway.ping([node], TIMEOUT_MS)[0].ok)
+
+
+def test_an_unknown_node_is_not_called(tcp_harness: TcpHarness) -> None:
+    ghost = NodeId("ghost")
+    replies = tcp_harness.gateway.ping([ghost, tcp_harness.nodes[0]], TIMEOUT_MS)
+    assert [r.node for r in replies] == [ghost, tcp_harness.nodes[0]]
+    assert replies[0].error == UNKNOWN_NODE and not replies[0].refused
+    assert replies[1].ok
+
+
+def test_the_list_is_the_static_one_even_with_nodes_down(
+    tcp_harness: TcpHarness,
+) -> None:
+    tcp_harness.set_down(tcp_harness.nodes[0])
+    assert tcp_harness.gateway.list_nodes() == tcp_harness.nodes  # D3
+
+
+def test_the_quorum_client_accepts_with_one_node_down_and_not_with_two(
+    tcp_harness: TcpHarness,
+) -> None:
+    clock = SystemClock()
+    client = QuorumClient(
+        tcp_harness.gateway, MembershipService(clock), FakeCrypto(), clock
+    )
+    tcp_harness.set_down(tcp_harness.nodes[0])
+    assert client.deposit(make_outgoing().envelope).accepted
+    tcp_harness.set_down(tcp_harness.nodes[1])
+    assert not client.deposit(make_outgoing().envelope).accepted
+
+
+def test_bad_timeouts_are_a_bug_of_the_caller(tcp_harness: TcpHarness) -> None:
+    with pytest.raises(ValueError):
+        tcp_harness.gateway.ping(tcp_harness.nodes, -1)
+    request = collect_request(BOB, tcp_harness.clock.now_ms())
+    with pytest.raises(ValueError):
+        tcp_harness.gateway.acknowledge(tcp_harness.nodes, request, -1)
+
+
+def test_no_time_at_all_is_a_timeout_for_every_node(tcp_harness: TcpHarness) -> None:
+    replies = tcp_harness.gateway.ping(tcp_harness.nodes, 0)
+    assert [r.error for r in replies] == [TIMEOUT] * 3
+    request = collect_request(BOB, tcp_harness.clock.now_ms())
+    tcp_harness.gateway.acknowledge(tcp_harness.nodes, request, 0)  # sends nothing
+    tcp_harness.gateway.acknowledge([NodeId("ghost")], request, TIMEOUT_MS)
+
+
+# ---- nodes that misbehave, played by an RPC server at a node's address ----
+NODE = NodeId("node-1")
+
+
+@pytest.fixture
+def fake_node() -> Iterator[Callable[[Callable[[bytes], bytes]], TcpNodeGateway]]:
+    """A gateway whose only node answers ``ping`` with the given function."""
+    servers: list[RpcServer] = []
+    gateways: list[TcpNodeGateway] = []
+
+    def make(ping: Callable[[bytes], bytes]) -> TcpNodeGateway:
+        server = RpcServer("127.0.0.1", 0, {"ping": ping})
+        servers.append(server)
+        gateway = TcpNodeGateway(cluster_of({NODE: server.address[1]}))
+        gateways.append(gateway)
+        return gateway
+
+    yield make
+    for gateway in gateways:
+        gateway.close()
+    for server in servers:
+        server.close()
+
+
+def test_a_slow_node_is_a_timeout_within_the_deadline(
+    fake_node: Callable[[Callable[[bytes], bytes]], TcpNodeGateway],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.WARNING, logger="p08")
+
+    def slow(_args: bytes) -> bytes:
+        time.sleep(1)
+        return encode_result(NODE, PING, None)
+
+    gateway = fake_node(slow)
+    started = time.monotonic()
+    [reply] = gateway.ping([NODE], 200)
+    assert time.monotonic() - started < 0.6
+    assert reply.error == TIMEOUT and not reply.refused
+    assert has_event(
+        caplog, "node.call_timeout", node=NODE, method="ping", timeout_ms=200
+    )
+
+
+def test_a_busy_node_is_alive_but_not_ok(
+    fake_node: Callable[[Callable[[bytes], bytes]], TcpNodeGateway],
+) -> None:
+    def busy(_args: bytes) -> bytes:
+        raise Refused(NodeError.of(ErrorCode.BUSY, "queue full"))
+
+    [reply] = fake_node(busy).ping([NODE], TIMEOUT_MS)
+    assert not reply.ok and reply.refused  # answered: membership keeps it alive
+    assert reply.error == "node_error:busy: queue full"
+
+
+def test_an_answer_from_another_node_is_not_counted(
+    fake_node: Callable[[Callable[[bytes], bytes]], TcpNodeGateway],
+) -> None:
+    """A wrong address in the list cannot make one node count twice."""
+    gateway = fake_node(lambda _args: encode_result(NodeId("node-2"), PING, None))
+    [reply] = gateway.ping([NODE], TIMEOUT_MS)
+    assert not reply.ok and not reply.refused
+    assert (reply.error or "").startswith("invalid answer")
+
+
+def test_an_unreadable_answer_is_not_counted(
+    fake_node: Callable[[Callable[[bytes], bytes]], TcpNodeGateway],
+) -> None:
+    [reply] = fake_node(lambda _args: b"garbage").ping([NODE], TIMEOUT_MS)
+    assert not reply.ok and not reply.refused
+    assert (reply.error or "").startswith("invalid answer")
+
+
+# ================= discovery from the seeds =================
+def seeds_of(harness: TcpHarness, count: int) -> list[tuple[NodeId, Endpoint]]:
+    return [(n, harness.cluster.address_of(n)) for n in harness.nodes[:count]]
+
+
+def test_the_list_is_learnt_from_one_live_seed(tcp_harness: TcpHarness) -> None:
+    tcp_harness.set_down(tcp_harness.nodes[0])
+    gateway = TcpNodeGateway.from_seeds(seeds_of(tcp_harness, 2), TIMEOUT_MS)
+    try:
+        assert gateway.cluster == tcp_harness.cluster
+        assert gateway.ping(tcp_harness.nodes[1:], TIMEOUT_MS)[0].ok
+    finally:
+        gateway.close()
+
+
+def test_without_a_live_seed_discovery_fails(tcp_harness: TcpHarness) -> None:
+    for node in tcp_harness.nodes[:2]:
+        tcp_harness.set_down(node)
+    with pytest.raises(DiscoveryError, match="unreachable"):
+        TcpNodeGateway.from_seeds(seeds_of(tcp_harness, 2), TIMEOUT_MS)
+    with pytest.raises(DiscoveryError, match="no seeds"):
+        TcpNodeGateway.from_seeds([], TIMEOUT_MS)
+    with pytest.raises(ValueError):
+        TcpNodeGateway.from_seeds(seeds_of(tcp_harness, 2), -1)
+
+
+def test_a_seed_that_answers_as_another_node_is_not_believed(
+    tcp_harness: TcpHarness,
+) -> None:
+    """A seed listed with node-2's address but called as node-1."""
+    wrong = [
+        (tcp_harness.nodes[0], tcp_harness.cluster.address_of(tcp_harness.nodes[1]))
+    ]
+    with pytest.raises(DiscoveryError, match="invalid answer"):
+        TcpNodeGateway.from_seeds(wrong, TIMEOUT_MS)

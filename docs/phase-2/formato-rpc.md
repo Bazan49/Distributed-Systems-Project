@@ -48,7 +48,7 @@
 |---|---|---|
 | `v` | entero | Siempre `1`. Otra versión → `rejected`/`malformed`. |
 | `id` | texto | Lo elige el cliente: 16 bytes aleatorios en base64url (22 caracteres). Único entre las peticiones abiertas de esa conexión. |
-| `method` | texto | Cumple `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`, con 64 caracteres como máximo. El catálogo de métodos se fija en otra tarea. |
+| `method` | texto | Cumple `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`, con 64 caracteres como máximo. El catálogo de métodos del nodo está en la sección 4.2. |
 | `args` | texto | Los argumentos como bytes en base64url. Qué hay dentro (normalmente JSON canónico o un sobre firmado) lo define cada método. |
 | `deadline_ms` | entero | El **tiempo que le queda** a la llamada, en ms, de 1 a 60 000. |
 
@@ -115,6 +115,28 @@ contar dos veces a un nodo en el quórum. `value` depende del método:
 - Un `result` que no se puede leer cuenta como «sin respuesta»
   (`error="invalid answer: …"`, `refused=False`): ni suma al quórum ni prueba
   que el nodo esté sano.
+
+### 4.2 Qué va dentro de `args` (catálogo de métodos del nodo)
+
+Lo aplica `source/adapters/system/net/node_server.py` (tarea 1B.4).
+
+| Método | `args` |
+|---|---|
+| `ping` | vacío |
+| `deposit` | el sobre, `Envelope.to_bytes()` |
+| `collect` | la petición COLLECT firmada, `MailboxRequest.to_bytes()` |
+| `acknowledge` | la petición ACKNOWLEDGE firmada, `MailboxRequest.to_bytes()` |
+| `publish_record` | el registro, `directory.to_bytes(registro)` |
+| `resolve_record` | el id del usuario, como texto ASCII |
+| `list_nodes` | vacío |
+
+- Los `args` se leen en el servidor **antes** de llegar al nodo, con la
+  misma lectura estricta de siempre. Si no se pueden leer, la respuesta es
+  `rejected`/`malformed`. Si se leen pero las reglas del nodo no los aceptan
+  (firma, nonce repetido, registro viejo), es `rejected`/`denied` con el
+  motivo.
+- `list_nodes` responde la lista estática de la configuración (D3), no qué
+  nodos están vivos: eso lo observa cada cliente (D9).
 
 ## 5. Los cuatro tipos de error
 
