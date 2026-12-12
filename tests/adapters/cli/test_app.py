@@ -14,7 +14,7 @@ import pytest
 
 from source.adapters.cli.app import Cli
 from source.adapters.cli.client_api import ClientApi, ClientUnavailableError
-from source.adapters.system.ray.ray_client import ClientHost
+from source.adapters.system.client_host import ClientHost
 from source.application.ports.errors import StoreError
 from source.domain.contacts import ContactState
 from tests.adapters.cli.support import (

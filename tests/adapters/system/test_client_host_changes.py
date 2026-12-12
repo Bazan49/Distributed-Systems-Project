@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import time
 
-from tests.adapters.system.test_ray_client import Built
+from tests.adapters.system.test_client_host import Built
 
 
 def test_it_answers_at_once_with_the_current_count() -> None:

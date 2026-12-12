@@ -2,7 +2,7 @@
 
 How the interface (``source/adapters/cli``) reaches a client that runs in a
 Ray cluster. Every method is one remote call to the device's actor
-(``ClientHost`` in ``ray_client.py``), waiting for its answer.
+(a ``ClientActor``, running ``ClientHost``), waiting for its answer.
 
 * An error raised INSIDE the actor (wrong password, invalid link...) reaches
   the driver wrapped in a ``RayTaskError``; it is unwrapped, so the interface

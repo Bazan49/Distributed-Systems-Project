@@ -117,8 +117,8 @@ from typing import Any
 import ray
 from ray.exceptions import GetTimeoutError, RayError
 
+from source.adapters.system.client_host import DEFAULT_TICK_INTERVAL_MS
 from source.adapters.system.ray.ray_client import (
-    DEFAULT_TICK_INTERVAL_MS,
     DEVICE_ACTOR_PREFIX,
     device_actor_name,
 )
