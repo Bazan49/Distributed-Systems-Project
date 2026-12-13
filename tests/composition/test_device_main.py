@@ -9,8 +9,6 @@ import signal
 import subprocess
 import sys
 import threading
-import time
-from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +20,7 @@ from source.adapters.system.net.tcp_gateway import DiscoveryError, TcpNodeGatewa
 from source.adapters.system.net.tcp_remote_client import TcpRemoteClient
 from source.composition import device_main
 from source.composition.client import KdfStrength
-from source.composition.cluster_config import ClusterConfig, load_cluster_config
+from source.composition.cluster_config import ClusterConfig
 from source.composition.control_file import (
     control_file,
     read_control_file,
@@ -34,60 +32,13 @@ from source.composition.device_main import (
     EXIT_OK,
     EXIT_USAGE,
     AlreadyRunningError,
-    Device,
     run,
     start_device,
 )
-from source.composition.node_main import start_node
 from source.domain.endpoint import Endpoint
 from source.domain.outgoing_status import OutgoingStatus
-from tests.composition.test_node_main import ROOT, free_port, raw_config
-
-PASSWORD = "a long enough password"
-WAIT_S = 10.0
-
-
-def wait_until(condition: Callable[[], bool], what: str) -> None:
-    deadline = time.monotonic() + WAIT_S
-    while not condition():
-        assert time.monotonic() < deadline, f"timed out waiting for {what}"
-        time.sleep(0.05)
-
-
-@pytest.fixture
-def config_file(tmp_path: Path) -> Path:
-    path = tmp_path / "cluster.json"
-    raw = raw_config([free_port() for _ in range(3)], data_dir="data", log_dir="logs")
-    path.write_text(json.dumps(raw), encoding="utf-8")
-    return path
-
-
-@pytest.fixture
-def config(config_file: Path) -> ClusterConfig:
-    return load_cluster_config(config_file)
-
-
-@pytest.fixture
-def nodes(config: ClusterConfig) -> Iterator[list[NodeServer]]:
-    """Every node of the configuration, running in this process."""
-    servers = [start_node(config, node) for node in config.cluster.node_ids]
-    yield servers
-    for server in servers:
-        server.close()
-
-
-@pytest.fixture
-def devices(config: ClusterConfig, nodes: list[NodeServer]) -> Iterator[Any]:
-    started: list[Device] = []
-
-    def start(name: str) -> Device:
-        device = start_device(config, name, kdf=KdfStrength.FAST, tick_interval_ms=None)
-        started.append(device)
-        return device
-
-    yield start
-    for device in started:
-        device.close()
+from tests.composition.conftest import PASSWORD, WAIT_S, Devices, wait_until
+from tests.composition.test_node_main import ROOT, free_port
 
 
 # ============================ the control file ============================
@@ -120,7 +71,7 @@ def test_only_the_device_that_wrote_the_file_removes_it(tmp_path: Path) -> None:
 
 # ============================ start_device ============================
 def test_a_device_finds_the_nodes_and_publishes_its_presence(
-    config: ClusterConfig, devices: Any
+    config: ClusterConfig, devices: Devices
 ) -> None:
     alice = devices("alice")
     assert alice.cluster == config.cluster  # from list_nodes, not from the file
@@ -144,7 +95,7 @@ def test_a_device_finds_the_nodes_and_publishes_its_presence(
 
 
 def test_an_interface_reaches_the_device_through_its_control_file(
-    config: ClusterConfig, devices: Any
+    config: ClusterConfig, devices: Devices
 ) -> None:
     alice = devices("alice")
     endpoint = read_control_file(control_file(config.devices_dir(), "alice"))
@@ -154,7 +105,7 @@ def test_an_interface_reaches_the_device_through_its_control_file(
         assert remote.profile() == profile == alice.host.profile()
 
 
-def test_two_devices_write_to_each_other_directly(devices: Any) -> None:
+def test_two_devices_write_to_each_other_directly(devices: Devices) -> None:
     alice, bob = devices("alice"), devices("bob")
     alice.host.register("Alice", PASSWORD)
     bob.host.register("Bob", PASSWORD)
@@ -176,7 +127,7 @@ def test_two_devices_write_to_each_other_directly(devices: Any) -> None:
 
 
 def test_stopping_removes_the_control_file_and_is_idempotent(
-    config: ClusterConfig, devices: Any
+    config: ClusterConfig, devices: Devices
 ) -> None:
     alice = devices("alice")
     path = control_file(config.devices_dir(), "alice")
@@ -186,7 +137,7 @@ def test_stopping_removes_the_control_file_and_is_idempotent(
 
 
 def test_a_device_that_is_running_does_not_start_twice(
-    config: ClusterConfig, devices: Any
+    config: ClusterConfig, devices: Devices
 ) -> None:
     devices("alice")
     with pytest.raises(AlreadyRunningError):
@@ -194,7 +145,7 @@ def test_a_device_that_is_running_does_not_start_twice(
 
 
 def test_a_file_left_by_a_device_that_died_is_written_over(
-    config: ClusterConfig, devices: Any
+    config: ClusterConfig, devices: Devices
 ) -> None:
     path = control_file(config.devices_dir(), "alice")
     write_control_file(path, Endpoint("127.0.0.1", free_port()))  # nobody there
@@ -203,7 +154,7 @@ def test_a_file_left_by_a_device_that_died_is_written_over(
 
 
 def test_a_file_where_something_else_answers_is_a_dead_device(
-    config: ClusterConfig, devices: Any
+    config: ClusterConfig, devices: Devices
 ) -> None:
     path = control_file(config.devices_dir(), "alice")
     with RpcServer("127.0.0.1", 0, {}) as other:  # answers, but is not a device

@@ -1,86 +1,59 @@
-"""The command line of ``python -m source.composition.cli`` (without Ray)."""
+"""``python -m source.composition.cli``: the interface of a device that runs apart."""
 
 from __future__ import annotations
 
-import json
+import io
+import select
+import subprocess
+import sys
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from source.adapters.system.sqlite.sqlite_local_store import SqliteLocalStore
-from source.composition.cli import DEFAULT_RAY_ADDRESS, parse_args
-from source.composition.client import ClientSettings, KdfStrength, make_store
-from source.composition.launcher import DEFAULT_CONFIG, load_config
-from source.domain.node_id import NodeId
+from source.adapters.system.net.node_server import NodeServer
+from source.adapters.system.net.rpc import RpcServer
+from source.adapters.system.net.tcp_remote_client import TcpRemoteClient
+from source.composition import cli
+from source.composition.cli import EXIT_NOT_RUNNING, EXIT_OK, connect, parse_args, run
+from source.composition.cluster_config import (
+    DEFAULT_CONFIG,
+    ClusterConfig,
+    load_cluster_config,
+)
+from source.composition.control_file import read_control_file, write_control_file
+from source.domain.endpoint import Endpoint
+from tests.adapters.cli.support import ScriptedConsole
+from tests.composition.conftest import PASSWORD, Devices, wait_until
+from tests.composition.test_node_main import ROOT, free_port
 
-REPOSITORY = Path(__file__).parents[2]
+
+@pytest.fixture
+def no_log_file(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """``run`` configures the process's log; here, only record how."""
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(cli, "configure_logging", lambda **kwargs: calls.append(kwargs))
+    return calls
 
 
-def write_config(folder: Path, **values: object) -> Path:
-    """A launcher configuration file in ``folder``; ``values`` override the defaults."""
-    config = {"nodes": ["node-1", "node-2", "node-3"], "seeds": ["node-1"]}
-    config.update(values)
-    path = folder / "cluster.json"
-    path.write_text(json.dumps(config), encoding="utf-8")
-    return path
+# ============================ the command line ============================
+def test_the_device_is_found_in_the_configurations_data_folder(
+    config_file: Path, config: ClusterConfig
+) -> None:
+    options = parse_args(["--device", "alice", "--config", str(config_file)])
+    assert options.device == "alice"
+    assert options.control_file == config.devices_dir() / "alice.control"
+    assert options.log_dir == config.log_dir
 
 
 def test_the_default_configuration_is_the_repositorys(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.chdir(REPOSITORY)
-    monkeypatch.delenv("P08_LOG_DIR", raising=False)
+    monkeypatch.chdir(ROOT)
     options = parse_args(["--device", "alice"])
-    config = load_config(DEFAULT_CONFIG)
-    assert options.device == "alice"
-    assert options.seeds == config.seeds
-    assert options.namespace == config.namespace
-    assert options.address == DEFAULT_RAY_ADDRESS
-    assert options.data_dir == config.devices_dir().resolve()
-    assert options.log_dir == REPOSITORY / "logs"
-    assert options.kdf is KdfStrength.SECURE
-
-
-def test_everything_about_the_deployment_comes_from_the_configuration(
-    tmp_path: Path,
-) -> None:
-    path = write_config(
-        tmp_path,
-        namespace="demo",
-        seeds=["node-3", "node-1"],
-        data_dir="state",
-        log_dir="trace",
-        ray_address="10.0.0.5:6379",
-    )
-    options = parse_args(["--device", "bob", "--config", str(path), "--fast-kdf"])
-    assert options.seeds == (NodeId("node-3"), NodeId("node-1"))
-    assert (options.namespace, options.address) == ("demo", "10.0.0.5:6379")
-    assert options.data_dir == tmp_path / "state" / "devices"
-    assert options.log_dir == tmp_path / "trace"
-    assert options.kdf is KdfStrength.FAST
-
-
-def test_a_device_has_one_store_whoever_starts_it(tmp_path: Path) -> None:
-    """The launcher and the interface put device ``alice`` in the same file,
-    so it is the same account whichever of them turns it on."""
-    path = write_config(tmp_path, data_dir="state")
-    from_launcher = load_config(path).devices_dir()
-    from_interface = parse_args(["--device", "alice", "--config", str(path)]).data_dir
-
-    assert from_interface == from_launcher.resolve()
-    store = make_store(ClientSettings(data_dir=from_interface), "alice")
-    assert isinstance(store, SqliteLocalStore)
-    with store:
-        assert store.path == tmp_path / "state" / "devices" / "alice.db"
-
-
-def test_the_log_folder_comes_from_the_environment(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv("P08_LOG_DIR", str(tmp_path / "env-logs"))
-    path = write_config(tmp_path)
-    options = parse_args(["--device", "alice", "--config", str(path)])
-    assert options.log_dir == tmp_path / "env-logs"
+    devices_dir = load_cluster_config(ROOT / DEFAULT_CONFIG).devices_dir()
+    assert options.control_file == devices_dir / "alice.control"
 
 
 @pytest.mark.parametrize(
@@ -89,7 +62,7 @@ def test_the_log_folder_comes_from_the_environment(
         [],  # --device is required
         ["--device", "Alice"],  # not a device name
         ["--device", "alice", "--config", "no/such/file.json"],
-        ["--device", "alice", "--seeds", "node-1"],  # comes from the configuration
+        ["--device", "alice", "--fast-kdf"],  # the device chooses, not the interface
     ],
 )
 def test_a_wrong_command_line_says_what_is_wrong(
@@ -101,10 +74,148 @@ def test_a_wrong_command_line_says_what_is_wrong(
     assert "error" in capsys.readouterr().err
 
 
-def test_a_broken_configuration_is_reported(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+# ============================ reaching the device ============================
+def test_without_a_device_it_says_how_to_start_one(
+    config_file: Path,
+    no_log_file: list[dict[str, Any]],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    path = write_config(tmp_path, nodes=[])
-    with pytest.raises(SystemExit):
-        parse_args(["--device", "alice", "--config", str(path)])
-    assert "--config" in capsys.readouterr().err
+    console = ScriptedConsole()
+    code = run(["--device", "alice", "--config", str(config_file)], console)
+    assert code == EXIT_NOT_RUNNING
+    err = capsys.readouterr().err
+    assert "«alice» no está en marcha" in err
+    assert "device_main --device alice" in err
+    assert console.prompts == []  # the interface never opened
+    assert [call["process"] for call in no_log_file] == ["cli-alice"]
+
+
+def test_a_file_left_by_a_device_that_died_is_not_a_device(
+    config_file: Path, config: ClusterConfig
+) -> None:
+    options = parse_args(["--device", "alice", "--config", str(config_file)])
+    write_control_file(options.control_file, Endpoint("127.0.0.1", free_port()))
+    assert connect(options, io.StringIO()) is None
+    with RpcServer("127.0.0.1", 0, {}) as other:  # answers, but is not a device
+        write_control_file(
+            options.control_file, Endpoint("127.0.0.1", other.address[1])
+        )
+        assert connect(options, io.StringIO()) is None
+
+
+# ============================ the interface over TCP ============================
+def test_the_interface_works_against_a_running_device(
+    config_file: Path, devices: Devices, no_log_file: list[dict[str, Any]]
+) -> None:
+    alice, bob = devices("alice"), devices("bob")
+    bob.host.register("Bob", PASSWORD)
+
+    def bob_accepts() -> str:
+        alice_id = alice.host.profile().user_id
+        wait_until(
+            lambda: bool(bob.host.tick() and bob.host.pending_requests()), "request"
+        )
+        bob.host.accept(alice_id)
+        return "1"  # conversations
+
+    console = ScriptedConsole(
+        "Alice",
+        PASSWORD,
+        "2",  # add a contact
+        bob.host.profile().link,
+        bob_accepts,
+        "1",  # Bob
+        "hola, Bob",
+        None,  # Esc
+        "0",  # exit
+    )
+    code = run(["--device", "alice", "--config", str(config_file)], console)
+
+    assert code == EXIT_OK
+    assert "¡Cuenta creada! Hola, Alice." in console.output
+    assert "Tú: hola, Bob   ✓✓ entregado" in console.output  # directly, over TCP
+    assert bob.host.history(alice.host.profile().user_id)[-1].body == "hola, Bob"
+    assert alice.host.logged_in()  # closing the interface leaves the device on
+
+
+def test_the_interface_closes_when_the_device_stops(
+    config_file: Path, devices: Devices, no_log_file: list[dict[str, Any]]
+) -> None:
+    alice = devices("alice")
+
+    def the_device_stops() -> str:
+        alice.close()
+        return "Alice"
+
+    console = ScriptedConsole(the_device_stops, PASSWORD)
+    code = run(["--device", "alice", "--config", str(config_file)], console)
+    assert code == EXIT_OK
+    assert "dejó de responder" in console.output
+    assert console.lines[-1] == "Hasta luego."
+
+
+# ============================ the real processes ============================
+@pytest.fixture
+def device_process(
+    config_file: Path, config: ClusterConfig, nodes: list[NodeServer]
+) -> Iterator[subprocess.Popen[str]]:
+    """``device_main --device alice`` in its own process, once it says READY."""
+    process = subprocess.Popen(  # noqa: S603 - our own program
+        [
+            sys.executable,
+            "-m",
+            "source.composition.device_main",
+            "--device",
+            "alice",
+            "--config",
+            str(config_file),
+            "--fast-kdf",
+        ],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    assert process.stdout is not None
+    ready, _, _ = select.select([process.stdout], [], [], 15)
+    assert ready, "the device did not say READY in time"
+    assert process.stdout.readline().startswith("READY alice")
+    yield process
+    process.terminate()
+    process.wait(timeout=10)
+    for stream in (process.stdout, process.stderr):
+        if stream is not None:
+            stream.close()
+
+
+def test_the_cli_process_reaches_a_device_process(
+    config_file: Path, config: ClusterConfig, device_process: subprocess.Popen[str]
+) -> None:
+    """The plan's "done when" for task 1A.6: two programs, two processes."""
+    endpoint = read_control_file(config.devices_dir() / "alice.control")
+    assert endpoint is not None
+    with TcpRemoteClient(endpoint) as remote:  # an account, logged in
+        remote.register("Alice", PASSWORD)
+
+    finished = subprocess.run(  # noqa: S603 - our own program
+        [
+            sys.executable,
+            "-m",
+            "source.composition.cli",
+            "--device",
+            "alice",
+            "--config",
+            str(config_file),
+        ],
+        cwd=ROOT,
+        input="0\n",  # the device is logged in: straight to the menu, and exit
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        start_new_session=True,  # no terminal: the interface reads its input
+    )
+    assert finished.returncode == EXIT_OK, finished.stderr
+    assert "Alice" in finished.stdout
+    assert finished.stdout.rstrip().endswith("Hasta luego.")
+    assert (config.log_dir or Path()).joinpath("cli-alice.jsonl").exists()
