@@ -6,7 +6,7 @@ Usage::
     python -m source.composition.launcher config/other.json
 
 The configuration file is the single description of a deployment: the
-command-line interface (``source.composition.cli``) reads the same file, so
+command-line interface (``source.composition.ray_cli``) reads the same file, so
 both agree on the namespace, the seeds and where every device keeps its data.
 
 It starts every node, then every client, prints ``READY`` and waits. Ctrl+C

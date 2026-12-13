@@ -50,8 +50,8 @@ nodes listed in [config/cluster.json](config/cluster.json).
 **2. Open one interface per user** (terminals 2, 3…):
 
 ```bash
-python -m source.composition.cli --device alice
-python -m source.composition.cli --device bob      # in another terminal
+python -m source.composition.ray_cli --device alice
+python -m source.composition.ray_cli --device bob      # in another terminal
 ```
 
 Any name works (lowercase letters, digits, `-` and `_`), and nobody has to be
@@ -112,8 +112,8 @@ python -m source.composition.launcher
 device:
 
 ```bash
-python -m source.composition.web --device alice --port 8001
-python -m source.composition.web --device bob --port 8002     # in another terminal
+python -m source.composition.ray_web --device alice --port 8001
+python -m source.composition.ray_web --device bob --port 8002     # in another terminal
 ```
 
 **3. Open it in the browser:** `http://127.0.0.1:8001` for Alice,
