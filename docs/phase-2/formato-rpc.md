@@ -48,7 +48,7 @@
 |---|---|---|
 | `v` | entero | Siempre `1`. Otra versión → `rejected`/`malformed`. |
 | `id` | texto | Lo elige el cliente: 16 bytes aleatorios en base64url (22 caracteres). Único entre las peticiones abiertas de esa conexión. |
-| `method` | texto | Cumple `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`, con 64 caracteres como máximo. El catálogo de métodos del nodo está en la sección 4.2; el del puerto de control del dispositivo, en la 4.3. |
+| `method` | texto | Cumple `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`, con 64 caracteres como máximo. El catálogo de métodos del nodo está en la sección 4.2; el del puerto de control del dispositivo, en la 4.3, y el de la vía directa, en la 4.4. |
 | `args` | texto | Los argumentos como bytes en base64url. Qué hay dentro (normalmente JSON canónico o un sobre firmado) lo define cada método. |
 | `deadline_ms` | entero | El **tiempo que le queda** a la llamada, en ms, de 1 a 60 000. |
 
@@ -255,6 +255,43 @@ tiempo pedido.
 **Lectura estricta.** Es la misma que en la sección 4.1: claves exactas,
 base64 canónico, identificadores válidos, y lo leído tiene que volver a
 escribirse en los mismos bytes.
+
+### 4.4 Vía directa entre dispositivos
+
+Cuando el receptor está conectado, el emisor le entrega el sobre
+directamente, sin pasar por los nodos (`tcp_peer_transport.py`, tarea 1A.3).
+El dispositivo receptor escucha en la dirección que publica en su presencia
+firmada, y atiende un único método:
+
+| Método | `args` | `result` |
+|---|---|---|
+| `deliver` | el sobre (`Envelope.to_bytes`) | el acuse firmado por el receptor (`DirectAck.to_bytes`) |
+
+- **El receptor** lee el sobre de forma estricta; si no es un sobre válido,
+  responde `rejected`/`malformed` y el cliente no llega a verlo. Si el
+  cliente lo guarda, firma con su clave el acuse de ese mensaje, y ese acuse
+  es el `result`. Si no lo guarda, responde `rejected`/`denied`.
+- **El emisor** espera como mucho 1,5 s (`direct_timeout_ms`). Solo marca el
+  mensaje como entregado si el acuse es del receptor y de ese mensaje
+  (`check_direct_ack`). Cualquier otra cosa (sin respuesta, un error, bytes
+  que no son un acuse, un acuse de otra persona o de otro mensaje) hace que
+  el mensaje vaya a los buzones.
+
+**Por qué un acuse firmado.** Cualquiera puede escuchar en la dirección
+publicada: otro proceso que ocupó el puerto, o alguien malicioso. Si el
+emisor creyera un "guardado" falso, marcaría el mensaje como entregado y
+nunca lo dejaría en los buzones, así que se perdería. Solo el receptor puede
+firmar con su clave.
+
+**Quién firma y quién comprueba.** El transporte solo lleva bytes: el sobre
+en un sentido y el acuse en el otro. Firmar el acuse (`ClientApp`) y
+comprobarlo (`DeliveryService`) se hace en la aplicación, que es la que
+tiene las claves, igual que con el sobre, la presencia y las peticiones al
+buzón. Ningún adaptador maneja claves.
+
+Un envío que agotó el plazo no se cancela: el sobre puede guardarse después.
+No hace daño, porque el mismo sobre va también por los buzones y el receptor
+descarta los duplicados por su id.
 
 ## 5. Los cuatro tipos de error
 
