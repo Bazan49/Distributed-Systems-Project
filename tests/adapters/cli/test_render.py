@@ -85,7 +85,7 @@ def test_an_empty_conversation_says_so() -> None:
     ("error", "invalid_value", "expected"),
     [
         (WrongPasswordError("x"), None, "Contraseña incorrecta."),
-        (WeakPasswordError("x"), None, "al menos 8 caracteres"),
+        (WeakPasswordError("x"), None, "entre 8 y 1024 caracteres"),
         (InvalidLinkError("this is your own contact link"), None, "tu propio enlace"),
         (InvalidLinkError("invalid contact link: x"), None, "no es válido"),
         (NoPendingRequestError("x"), None, "ya no está pendiente"),

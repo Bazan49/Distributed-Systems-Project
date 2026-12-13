@@ -59,7 +59,7 @@ def test_creating_an_account_shows_the_profile_and_the_link(world: World) -> Non
 @pytest.mark.parametrize(
     ("alias", "password", "message"),
     [
-        ("Alice", "corta", "al menos 8 caracteres"),
+        ("Alice", "corta", "entre 8 y 1024 caracteres"),
         ("A" * 65, PASSWORD, "El alias no es válido"),
     ],
 )
