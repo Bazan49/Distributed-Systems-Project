@@ -9,17 +9,19 @@ the mailboxes.
 How one direct send works
 =========================
 
-1. The sender looks the receiver's inbox up by name. No inbox: UNREACHABLE.
+1. The sender looks the receiver's inbox up by name. No inbox: None.
 2. It calls ``inbox.deliver(envelope_bytes)`` and waits at most ``timeout_ms``.
 3. The inbox queues the envelope and waits for the receiver's verdict.
 4. The receiver's transport runs a listening thread that keeps asking its
    inbox for the next envelope (``inbox.next``, a long poll). It rebuilds
    the envelope with ``Envelope.from_bytes`` (strict validation), hands it to
-   the client, and reports back with ``inbox.settle``: True if the client
-   settled it, False if the client raised.
-5. ``deliver`` returns that verdict: DELIVERED only if the receiver settled
-   the envelope. Anything else (no verdict in time, a dead actor, a refusal)
-   is UNREACHABLE, and the sender uses the mailboxes. Never an exception.
+   the client, and reports back with ``inbox.settle``: the bytes of the
+   acknowledgement the client returned, or None if the client raised.
+5. ``deliver`` returns that verdict, and the sender reads it with
+   ``DirectAck.from_bytes``. Anything else (no verdict in time, a dead
+   actor, a refusal, unreadable bytes) is None, and the sender uses the
+   mailboxes. Never an exception. Whether the acknowledgement is genuine is
+   checked by the caller, as with every transport.
 
 Why the receiver PULLS instead of being called: the client's code runs in the
 process that called ``start_listening`` (a client actor, or a test process),
@@ -40,7 +42,6 @@ import asyncio
 import itertools
 import threading
 import time
-from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from typing import Any
 
@@ -48,11 +49,12 @@ import ray
 from ray.exceptions import GetTimeoutError, RayError
 
 from source.application.observability import get_logger, short
+from source.application.ports.peer_transport import DirectHandler
 from source.domain.canonical import is_int
+from source.domain.direct_ack import DirectAck
 from source.domain.endpoint import Endpoint
 from source.domain.envelope import Envelope
 from source.domain.identifiers import UserId
-from source.domain.records import DirectSendResult
 
 __all__ = [
     "INBOX_ENDPOINT",
@@ -74,8 +76,6 @@ POLL_WAIT_S = 0.5
 NAME_RELEASE_WAIT_S = 30.0
 """How long ``stop_listening`` waits for Ray to drop the inbox's name."""
 
-Handler = Callable[[Envelope], None]
-
 
 def inbox_name(user_id: UserId) -> str:
     """Name under which the inbox of ``user_id`` is registered in Ray."""
@@ -92,22 +92,25 @@ class Inbox:
 
     def __init__(self) -> None:
         self._queue: asyncio.Queue[tuple[int, bytes]] = asyncio.Queue()
-        self._verdicts: dict[int, asyncio.Future[bool]] = {}
+        self._verdicts: dict[int, asyncio.Future[bytes | None]] = {}
         self._keys = itertools.count()
 
-    async def deliver(self, envelope: bytes, timeout_s: float) -> bool:
+    async def deliver(self, envelope: bytes, timeout_s: float) -> bytes | None:
         """Queue ``envelope`` and wait for the receiver's verdict.
 
-        Returns True only if the receiver settled it within ``timeout_s``.
+        Returns the receiver's acknowledgement if it settled the envelope
+        within ``timeout_s``, None otherwise.
         """
         key = next(self._keys)
-        verdict: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        verdict: asyncio.Future[bytes | None] = (
+            asyncio.get_running_loop().create_future()
+        )
         self._verdicts[key] = verdict
         await self._queue.put((key, envelope))
         try:
             return await asyncio.wait_for(verdict, timeout_s)
         except asyncio.TimeoutError:
-            return False
+            return None
         finally:
             self._verdicts.pop(key, None)
 
@@ -118,11 +121,11 @@ class Inbox:
         except asyncio.TimeoutError:
             return None
 
-    async def settle(self, key: int, settled: bool) -> None:
+    async def settle(self, key: int, ack: bytes | None) -> None:
         """The receiver's verdict on envelope ``key`` (ignored if nobody waits)."""
         verdict = self._verdicts.get(key)
         if verdict is not None and not verdict.done():
-            verdict.set_result(settled)
+            verdict.set_result(ack)
 
 
 # Not restarted: an inbox that dies means "offline", and senders use the
@@ -166,7 +169,7 @@ class RayPeerTransport:
         endpoint: Endpoint,
         envelope: Envelope,
         timeout_ms: int,
-    ) -> DirectSendResult:
+    ) -> DirectAck | None:
         """``endpoint`` is ignored: the inbox is looked up by the receiver's name."""
         if not is_int(timeout_ms) or timeout_ms < 0:
             raise ValueError("timeout_ms must be a non-negative integer (milliseconds)")
@@ -174,9 +177,9 @@ class RayPeerTransport:
         try:
             inbox = ray.get_actor(inbox_name(receiver), namespace=self._namespace)
         except ValueError:  # no inbox: the receiver is not listening
-            return DirectSendResult.UNREACHABLE
+            return None
         try:
-            settled = ray.get(
+            ack = ray.get(
                 inbox.deliver.remote(envelope.to_bytes(), timeout_s), timeout=timeout_s
             )
         except (GetTimeoutError, RayError) as exc:
@@ -186,15 +189,16 @@ class RayPeerTransport:
                 msg=envelope.message_id.value,
                 reason=type(exc).__name__,
             )
-            return DirectSendResult.UNREACHABLE
-        return (
-            DirectSendResult.DELIVERED
-            if settled is True
-            else DirectSendResult.UNREACHABLE
-        )
+            return None
+        if not isinstance(ack, bytes):
+            return None
+        try:
+            return DirectAck.from_bytes(ack)
+        except ValueError:  # FormatError included: an unreadable answer
+            return None
 
     # ---- receiving ----
-    def start_listening(self, on_envelope: Handler) -> Endpoint:
+    def start_listening(self, on_envelope: DirectHandler) -> Endpoint:
         """Create this client's inbox and start taking envelopes from it.
 
         Listening again replaces the previous handler (and inbox).
@@ -214,7 +218,7 @@ class RayPeerTransport:
 
     def stop_listening(self) -> None:
         """Kill the inbox and wait until its name is free: from then on, senders
-        get UNREACHABLE. Idempotent."""
+        get no acknowledgement. Idempotent."""
         inbox = self._inbox
         if inbox is None:
             return
@@ -252,7 +256,9 @@ class RayPeerTransport:
                 return
             time.sleep(0.05)
 
-    def _listen(self, inbox: Any, handler: Handler, stop: threading.Event) -> None:
+    def _listen(
+        self, inbox: Any, handler: DirectHandler, stop: threading.Event
+    ) -> None:
         """The listening thread: take, hand over, report. Ends when stopped."""
         while not stop.is_set():
             try:
@@ -262,27 +268,27 @@ class RayPeerTransport:
             if item is None:
                 continue
             key, raw = item
-            settled = self._hand_over(raw, handler)
+            ack = self._hand_over(raw, handler)
             try:
-                inbox.settle.remote(key, settled)
+                inbox.settle.remote(key, ack)
             except RayError:
                 return
 
-    def _hand_over(self, raw: bytes, handler: Handler) -> bool:
-        """Validate and hand one envelope to the client; True if it settled it."""
+    def _hand_over(self, raw: bytes, handler: DirectHandler) -> bytes | None:
+        """Validate and hand one envelope to the client; its acknowledgement, if any."""
         try:
             envelope = Envelope.from_bytes(raw)
         except Exception as exc:  # malformed input from an untrusted peer
             log.warning("direct.rejected", reason=type(exc).__name__)
-            return False
+            return None
         try:
             with self._guard:
-                handler(envelope)
+                ack = handler(envelope)
         except Exception as exc:  # the client did not settle it: not delivered
             log.debug(
                 "direct.not_settled",
                 msg=envelope.message_id.value,
                 reason=type(exc).__name__,
             )
-            return False
-        return True
+            return None
+        return ack.to_bytes()

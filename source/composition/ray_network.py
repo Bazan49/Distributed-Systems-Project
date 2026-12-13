@@ -22,11 +22,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from source.adapters.system.client_host import DEFAULT_TICK_INTERVAL_MS
 from source.adapters.system.clock import SystemClock
-from source.adapters.system.ray.ray_client import (
-    DEFAULT_TICK_INTERVAL_MS,
-    start_client,
-)
+from source.adapters.system.ray.ray_client import start_client
 from source.adapters.system.ray.ray_gateway import RayNodeGateway
 from source.adapters.system.ray.ray_peer_transport import RayPeerTransport
 from source.application.ports.node_gateway import NodeGatewayPort

@@ -48,11 +48,6 @@ class PutOutcome(Enum):
     ALREADY_PRESENT = "already_present"  # idempotent repeat, still a success
 
 
-class DirectSendResult(Enum):
-    DELIVERED = "delivered"
-    UNREACHABLE = "unreachable"  # timeout, peer offline, or any transport failure
-
-
 @dataclass(frozen=True)
 class NodeReply(Generic[T_co]):
     """The answer (or failure) of ONE service node to ONE call.

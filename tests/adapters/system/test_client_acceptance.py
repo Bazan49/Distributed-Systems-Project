@@ -21,7 +21,7 @@ from source.adapters.memory.crypto import FakeCrypto
 from source.adapters.memory.local_store import MemoryLocalStore
 from source.adapters.memory.node_gateway import InMemoryNodeGateway
 from source.adapters.memory.peer_transport import InMemoryPeerNetwork
-from source.adapters.system.ray.ray_client import ClientHost
+from source.adapters.system.client_host import ClientHost
 from source.application.use_cases.client_app import ClientApp
 from source.domain.node_id import NodeId
 from tests.contracts.client_contract import ClientContract, ClientHarness

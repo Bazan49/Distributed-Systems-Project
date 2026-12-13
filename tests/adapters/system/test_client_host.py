@@ -17,11 +17,7 @@ from typing import Any, cast
 
 import pytest
 
-from source.adapters.system.ray.ray_client import (
-    DEVICE_ACTOR_PREFIX,
-    ClientHost,
-    device_actor_name,
-)
+from source.adapters.system.client_host import ClientHost
 from source.application.use_cases.client_app import ClientApp, Profile
 from source.domain.contacts import ContactState
 from source.domain.identifiers import Alias
@@ -89,10 +85,6 @@ class Built:
             return cast(ClientApp, self.app)
 
         self.host = ClientHost(make_app, tick_interval_ms)
-
-
-def test_the_device_actor_is_named_after_the_device() -> None:
-    assert device_actor_name("alice") == f"{DEVICE_ACTOR_PREFIX}alice"
 
 
 def test_the_factory_is_called_once_with_the_hosts_lock() -> None:

@@ -38,6 +38,7 @@ from source.application.use_cases.membership import MembershipService
 from source.application.use_cases.quorum import QuorumClient
 from source.application.use_cases.receive_messages import ReceiveMessagesService
 from source.application.use_cases.send_message import SendMessageService
+from source.domain.direct_ack import DirectAck
 from source.domain.endpoint import Endpoint
 from source.domain.envelope import Envelope
 from source.domain.identifiers import ConversationId, UserId
@@ -45,7 +46,6 @@ from source.domain.messages import OutgoingMessage
 from source.domain.node_id import NodeId
 from source.domain.outgoing_status import OutgoingStatus
 from source.domain.placement import rank_nodes
-from source.domain.records import DirectSendResult
 from tests.support.builders import (
     ALICE,
     BOB,
@@ -54,8 +54,10 @@ from tests.support.builders import (
     ack_request,
     collect_request,
     conversation_of,
+    direct_ack_by,
     make_contact,
     make_identity,
+    next_message_id,
 )
 
 DIRECT, MAILBOX, RETRY, EXPIRED, WAITING = (
@@ -134,11 +136,21 @@ class FakePresence:
 # -- peers --------------------------------------------------------------------
 
 
+PEOPLE = {person.user_id: person for person in (ALICE, BOB, CARLA)}
+
+
 @dataclass
 class SpyPeers:
-    """A peer transport that records calls and answers from a fixed rule."""
+    """A peer transport that records calls and answers from a fixed rule.
+
+    A ``reachable`` receiver answers with its own acknowledgement of the
+    envelope. An ``impostors`` entry makes someone else answer instead, and a
+    receiver in ``stale`` acknowledges another message.
+    """
 
     reachable: set[UserId] = field(default_factory=set)
+    impostors: dict[UserId, Person] = field(default_factory=dict)
+    stale: set[UserId] = field(default_factory=set)
     calls: list[tuple[UserId, Endpoint, int]] = field(default_factory=list)
 
     def send_direct(
@@ -147,13 +159,15 @@ class SpyPeers:
         endpoint: Endpoint,
         envelope: Envelope,
         timeout_ms: int,
-    ) -> DirectSendResult:
+    ) -> DirectAck | None:
         self.calls.append((receiver, endpoint, timeout_ms))
-        return (
-            DirectSendResult.DELIVERED
-            if receiver in self.reachable
-            else DirectSendResult.UNREACHABLE
-        )
+        if receiver in self.impostors:
+            return direct_ack_by(self.impostors[receiver], envelope.message_id)
+        if receiver in self.stale:
+            return direct_ack_by(PEOPLE[receiver], next_message_id())
+        if receiver in self.reachable:
+            return direct_ack_by(PEOPLE[receiver], envelope.message_id)
+        return None
 
     def start_listening(self, on_envelope: object) -> Endpoint:  # pragma: no cover
         raise NotImplementedError
@@ -202,7 +216,14 @@ def make_world(store: MemoryLocalStore | None = None, seed: int = 7) -> World:
     peers, mailbox, presence = SpyPeers(), FakeMailbox(), FakePresence()
     sender = SendMessageService(FakeCrypto(), store, clock)
     delivery = DeliveryService(
-        store, peers, mailbox, presence, clock, POLICY, random.Random(seed)
+        store,
+        peers,
+        mailbox,
+        presence,
+        clock,
+        FakeCrypto(),
+        POLICY,
+        random.Random(seed),
     )
     return World(clock, store, peers, mailbox, presence, sender, delivery)
 
@@ -252,6 +273,28 @@ def test_a_failed_direct_send_falls_back_to_the_mailbox(world: World) -> None:
     assert stored.status is OutgoingStatus.ACCEPTED
     assert stored.attempts == 0  # a missed direct send is not a failed attempt
     assert stored.next_attempt_at_ms is None
+
+
+def test_someone_else_s_ack_is_not_a_delivery(world: World) -> None:
+    """Carla listens where Bob's presence points (stale or forged): her
+    acknowledgement is genuine, but not Bob's, so the message must still
+    reach Bob through the mailboxes."""
+    world.presence.goes_online(BOB.user_id)
+    world.peers.impostors[BOB.user_id] = CARLA
+    message = world.queue()
+
+    assert world.delivery.deliver_due().of(message.message_id) is MAILBOX
+    assert world.status(message).status is OutgoingStatus.ACCEPTED
+    assert world.mailbox.deposited == [message.envelope]
+
+
+def test_an_ack_of_another_message_is_not_a_delivery(world: World) -> None:
+    world.presence.goes_online(BOB.user_id)
+    world.peers.stale.add(BOB.user_id)
+    message = world.queue()
+
+    assert world.delivery.deliver_due().of(message.message_id) is MAILBOX
+    assert world.mailbox.deposited == [message.envelope]
 
 
 def test_an_offline_receiver_goes_straight_to_the_mailbox(world: World) -> None:
@@ -339,6 +382,7 @@ def test_retries_get_further_apart_until_the_cap(seed: int) -> None:
             world.mailbox,
             world.presence,
             world.clock,
+            FakeCrypto(),
             DeliveryPolicy(
                 backoff_base_ms=1_000, backoff_cap_ms=16_000, max_attempts=10
             ),
@@ -499,6 +543,7 @@ def test_a_round_takes_at_most_batch_limit_messages() -> None:
             world.mailbox,
             world.presence,
             world.clock,
+            FakeCrypto(),
             DeliveryPolicy(batch_limit=2),
         ),
     )
@@ -589,9 +634,10 @@ def test_end_to_end_direct_and_mailbox_paths() -> None:
     bob_session = session_of(BOB)
     bob_receiver = ReceiveMessagesService(crypto, bob_store, clock)
 
-    def bob_listener(envelope: Envelope) -> None:
+    def bob_listener(envelope: Envelope) -> DirectAck:
         if not bob_receiver.receive(bob_session, envelope).acknowledge:
             raise RuntimeError("not accepted")
+        return direct_ack_by(BOB, envelope.message_id)
 
     mailbox, presence = FakeMailbox(), FakePresence()
     sender = SendMessageService(crypto, alice_store, clock)
@@ -601,6 +647,7 @@ def test_end_to_end_direct_and_mailbox_paths() -> None:
         mailbox,
         presence,
         clock,
+        crypto,
         POLICY,
         random.Random(1),
     )
@@ -661,6 +708,7 @@ class LiveSystem:
             self.alice_quorum,
             self.alice_directory,
             self.clock,
+            self.crypto,
             POLICY,
             random.Random(3),
         )
@@ -704,9 +752,10 @@ class LiveSystem:
     def bob_goes_online(self) -> None:
         """Bob listens for direct envelopes and announces his presence."""
 
-        def listener(envelope: Envelope) -> None:
+        def listener(envelope: Envelope) -> DirectAck:
             if not self.bob_receiver.receive(self.bob_session, envelope).acknowledge:
                 raise RuntimeError("not accepted")
+            return direct_ack_by(BOB, envelope.message_id)
 
         self.bob_directory.announce_endpoint(
             self.bob_transport.start_listening(listener)
@@ -773,7 +822,7 @@ def test_live_a_presence_without_endpoint_means_the_mailbox(
 ) -> None:
     """Bob is online, but his record announces no endpoint: there is nowhere
     to try the direct path."""
-    live.bob_transport.start_listening(lambda _e: None)
+    live.bob_transport.start_listening(lambda e: direct_ack_by(BOB, e.message_id))
     assert live.bob_directory.publish().accepted
     live.send("hola")
 

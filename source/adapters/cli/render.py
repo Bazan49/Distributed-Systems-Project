@@ -23,6 +23,7 @@ from source.application.use_cases.contacts import (
     NoPendingRequestError,
 )
 from source.application.use_cases.identity import (
+    MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
     AlreadyRegisteredError,
     NotRegisteredError,
@@ -155,7 +156,8 @@ def describe_error(exc: Exception, invalid_value: str | None = None) -> str | No
         (WrongPasswordError, "Contraseña incorrecta."),
         (
             WeakPasswordError,
-            f"La contraseña debe tener al menos {MIN_PASSWORD_LENGTH} caracteres.",
+            f"La contraseña debe tener entre {MIN_PASSWORD_LENGTH} y "
+            f"{MAX_PASSWORD_LENGTH} caracteres.",
         ),
         (
             AlreadyRegisteredError,

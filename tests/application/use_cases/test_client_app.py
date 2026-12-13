@@ -20,6 +20,7 @@ from source.adapters.memory.local_store import MemoryLocalStore
 from source.adapters.memory.node_gateway import InMemoryNodeGateway
 from source.adapters.memory.peer_transport import InMemoryPeerNetwork
 from source.application.ports.errors import WrongPasswordError
+from source.application.ports.peer_transport import DirectHandler
 from source.application.use_cases.client_app import (
     ClientApp,
     ClientPolicy,
@@ -36,6 +37,7 @@ from source.application.use_cases.receive_messages import GapReport
 from source.application.use_cases.send_message import UnknownContactError
 from source.domain.contact_link import ContactLink
 from source.domain.contacts import ContactState
+from source.domain.direct_ack import DirectAck
 from source.domain.endpoint import Endpoint
 from source.domain.envelope import Envelope, MessageKind
 from source.domain.identifiers import Alias, ConversationId, MessageId, UserId
@@ -43,7 +45,6 @@ from source.domain.messages import ReceivedMessage
 from source.domain.node_id import NodeId
 from source.domain.outgoing_status import OutgoingStatus
 from source.domain.placement import rank_nodes
-from source.domain.records import DirectSendResult
 
 NODES = [NodeId(f"node-{i}") for i in (1, 2, 3)]
 PASSWORD = "contraseña larga"
@@ -367,10 +368,10 @@ def test_logout_stops_listening_for_direct_envelopes(world: World) -> None:
             endpoint: Endpoint,
             envelope: Envelope,
             timeout_ms: int,
-        ) -> DirectSendResult:
+        ) -> DirectAck | None:
             return self._inner.send_direct(receiver, endpoint, envelope, timeout_ms)
 
-        def start_listening(self, on_envelope: Callable[[Envelope], None]) -> Endpoint:
+        def start_listening(self, on_envelope: DirectHandler) -> Endpoint:
             calls.append("start")
             return self._inner.start_listening(on_envelope)
 

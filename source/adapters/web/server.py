@@ -104,6 +104,7 @@ from source.application.use_cases.contacts import (
     NoPendingRequestError,
 )
 from source.application.use_cases.identity import (
+    MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
     AlreadyRegisteredError,
     NotRegisteredError,
@@ -240,7 +241,8 @@ async def _create_account(request: web.Request) -> web.StreamResponse:
         return _error(
             400,
             "password",
-            f"La contraseña debe tener al menos {MIN_PASSWORD_LENGTH} caracteres.",
+            f"La contraseña debe tener entre {MIN_PASSWORD_LENGTH} y "
+            f"{MAX_PASSWORD_LENGTH} caracteres.",
         )
     except AlreadyRegisteredError:
         return _error(409, None, "Este dispositivo ya tiene una cuenta.")

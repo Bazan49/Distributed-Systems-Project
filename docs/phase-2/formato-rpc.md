@@ -48,7 +48,7 @@
 |---|---|---|
 | `v` | entero | Siempre `1`. Otra versión → `rejected`/`malformed`. |
 | `id` | texto | Lo elige el cliente: 16 bytes aleatorios en base64url (22 caracteres). Único entre las peticiones abiertas de esa conexión. |
-| `method` | texto | Cumple `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`, con 64 caracteres como máximo. El catálogo de métodos del nodo está en la sección 4.2. |
+| `method` | texto | Cumple `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`, con 64 caracteres como máximo. El catálogo de métodos del nodo está en la sección 4.2; el del puerto de control del dispositivo, en la 4.3, y el de la vía directa, en la 4.4. |
 | `args` | texto | Los argumentos como bytes en base64url. Qué hay dentro (normalmente JSON canónico o un sobre firmado) lo define cada método. |
 | `deadline_ms` | entero | El **tiempo que le queda** a la llamada, en ms, de 1 a 60 000. |
 
@@ -137,6 +137,161 @@ Lo aplica `source/adapters/system/net/node_server.py` (tarea 1B.4).
   motivo.
 - `list_nodes` responde la lista estática de la configuración (D3), no qué
   nodos están vivos: eso lo observa cada cliente (D9).
+
+### 4.3 Puerto de control del dispositivo
+
+El cliente de un dispositivo (`ClientHost`) y sus interfaces (CLI, web,
+experimentos) son procesos distintos. Las interfaces llaman al cliente por
+este mismo RPC, a través del **puerto de control**:
+
+- `control_server.py` atiende;
+- `tcp_remote_client.py` llama (`TcpRemoteClient`, que cumple la `ClientApi`);
+- `control_protocol.py` define el formato, y lo usan los dos lados.
+
+Es la tarea 1A.2. El puerto solo escucha en `127.0.0.1`, porque las
+interfaces corren en la misma máquina (o el mismo contenedor) y nadie más debe
+poder usar la cuenta.
+
+**Métodos.** Hay uno por cada método de la `ClientApi`, con el mismo nombre:
+
+| Método | `args` | `value` |
+|---|---|---|
+| `is_registered`, `logged_in` | vacío | `true` o `false` |
+| `register` | `alias`, `password` | el perfil |
+| `login` | `password` | el perfil |
+| `logout` | vacío | `null` |
+| `profile` | vacío | el perfil |
+| `add_contact` | `link` | `outcome` y la vista del contacto |
+| `contacts` | `state` (o `null`, para todos) | lista de vistas de contacto |
+| `pending_requests` | vacío | lista de vistas de contacto |
+| `accept` | `user` | la vista del contacto |
+| `reject` | `user` | `null` |
+| `remove_contact` | `user` | `true` o `false` |
+| `send` | `to`, `body` | el mensaje saliente, con su sobre en base64 |
+| `history` | `contact`, `limit` | lista de entradas de la conversación |
+| `tick` | vacío | `null` |
+| `wait_for_change` | `after`, `wait_ms` | el número de versión |
+
+- **`args`:** JSON canónico con exactamente esas claves, o vacío si el
+  método no lleva argumentos.
+- **`result`:** `{"v":1,"value":...}`. No lleva `node`: hay un solo
+  dispositivo, en una dirección local conocida, así que no hay quórum que
+  proteger.
+
+**Errores del cliente dentro de `result`.** Si el cliente responde con un
+error propio (contraseña incorrecta, contacto desconocido…), el `result` es:
+
+```json
+{"error":{"message":"wrong password","name":"wrong_password"},"v":1}
+```
+
+y el RPC responde `ok: true`. Los nombres posibles son: `wrong_password`,
+`weak_password`, `already_registered`, `not_registered`, `invalid_link`,
+`no_pending_request`, `unknown_contact`, `contact_not_active`,
+`not_logged_in`, `store` e `invalid`. Quien llama lanza esa clase de
+excepción con el mismo texto, y la interfaz reacciona igual que con un
+cliente en su propio proceso. Una subclase llega como la clase de la lista
+a la que pertenece: un `CorruptedStoreError` llega como `StoreError`.
+
+En los nodos, en cambio, un rechazo es `rejected`/`denied` (sección 5). La
+diferencia es deliberada:
+
+- **En los nodos**, `denied` existe para el quórum: el nodo está vivo, pero
+  esa respuesta no cuenta para W ni para R. Al quórum no le importa *por
+  qué* dijo que no.
+- **En el control** no hay quórum ni membresía, y la interfaz sí necesita
+  saber *qué* error fue: cada uno muestra un aviso distinto. Un error RPC
+  solo podría decirlo en `message`, que ningún código puede leer
+  (sección 4). El único lugar con un formato definido y legible es
+  `result`.
+
+Los errores RPC quedan para las llamadas que no se pudieron atender:
+`malformed` (argumentos ilegibles), `unknown_method` e `internal` (una
+excepción inesperada, sin detalles). Un error de almacenamiento del cliente
+sí viaja con su texto (`store`), a diferencia de un nodo, porque quien
+pregunta es el mismo usuario en la misma máquina.
+
+**Qué ve quien llama:**
+
+| Lo que llega | En `TcpRemoteClient` |
+|---|---|
+| `result` con `value` | El valor |
+| `result` con `error` | La misma excepción del cliente |
+| Un error RPC | `ControlError` |
+| Nada (`unreachable`, `timeout`) o un `result` ilegible | `ClientUnavailableError`: el dispositivo no está disponible |
+
+**Tamaños.** Los `args` y el `result` caben en 3/4 de la trama, como en la
+sección 4.1:
+
+- **Argumentos demasiado grandes:** quien llama no los envía. Lanza el
+  error que el cliente daría para ese valor: `WrongPasswordError` para la
+  contraseña de `login`, `WeakPasswordError` para la de `register`,
+  `InvalidLinkError` para el enlace y `ValueError` para el alias o el
+  mensaje. Todos los límites reales (mensaje de 16 KiB, enlace de 2048
+  caracteres…) quedan muy por debajo, así que esto solo ocurre con texto
+  pegado por error.
+- **Un `history` que no cabe:** envía las entradas **más recientes** que
+  caben (`fit_history`), igual que `collect` con `fit_envelopes`. Con
+  mensajes normales caben unas 3600 entradas. Las anteriores siguen
+  guardadas en el dispositivo. Para poder leerlas haría falta paginar
+  (`history` desde un punto dado) en todas las capas; queda como mejora.
+
+**La espera de `wait_for_change`.** El servidor cierra una conexión tras
+30 s sin peticiones, contados desde la última petición, aunque haya una
+llamada en curso. Quien llama la reutiliza durante 20 s, contados desde la
+respuesta. Una llamada que dure menos de la diferencia (10 s) nunca se
+encuentra con ese cierre, y esos 10 s se reparten a partes iguales:
+
+- **`wait_ms`, de 0 a 5000:** lo que el dispositivo espera un cambio antes
+  de contestar (`MAX_WAIT_MS`).
+- **5 s más de margen:** lo que quien llama da a la respuesta para llegar
+  (`ANSWER_MARGIN_MS`). Sin margen, una espera que termina sin cambios se
+  daría siempre por perdida justo antes de que llegue su respuesta.
+
+Una espera más larga se hace con varias llamadas seguidas
+(`TcpRemoteClient`), y termina en el primer cambio o cuando pasa todo el
+tiempo pedido.
+
+**Lectura estricta.** Es la misma que en la sección 4.1: claves exactas,
+base64 canónico, identificadores válidos, y lo leído tiene que volver a
+escribirse en los mismos bytes.
+
+### 4.4 Vía directa entre dispositivos
+
+Cuando el receptor está conectado, el emisor le entrega el sobre
+directamente, sin pasar por los nodos (`tcp_peer_transport.py`, tarea 1A.3).
+El dispositivo receptor escucha en la dirección que publica en su presencia
+firmada, y atiende un único método:
+
+| Método | `args` | `result` |
+|---|---|---|
+| `deliver` | el sobre (`Envelope.to_bytes`) | el acuse firmado por el receptor (`DirectAck.to_bytes`) |
+
+- **El receptor** lee el sobre de forma estricta; si no es un sobre válido,
+  responde `rejected`/`malformed` y el cliente no llega a verlo. Si el
+  cliente lo guarda, firma con su clave el acuse de ese mensaje, y ese acuse
+  es el `result`. Si no lo guarda, responde `rejected`/`denied`.
+- **El emisor** espera como mucho 1,5 s (`direct_timeout_ms`). Solo marca el
+  mensaje como entregado si el acuse es del receptor y de ese mensaje
+  (`check_direct_ack`). Cualquier otra cosa (sin respuesta, un error, bytes
+  que no son un acuse, un acuse de otra persona o de otro mensaje) hace que
+  el mensaje vaya a los buzones.
+
+**Por qué un acuse firmado.** Cualquiera puede escuchar en la dirección
+publicada: otro proceso que ocupó el puerto, o alguien malicioso. Si el
+emisor creyera un "guardado" falso, marcaría el mensaje como entregado y
+nunca lo dejaría en los buzones, así que se perdería. Solo el receptor puede
+firmar con su clave.
+
+**Quién firma y quién comprueba.** El transporte solo lleva bytes: el sobre
+en un sentido y el acuse en el otro. Firmar el acuse (`ClientApp`) y
+comprobarlo (`DeliveryService`) se hace en la aplicación, que es la que
+tiene las claves, igual que con el sobre, la presencia y las peticiones al
+buzón. Ningún adaptador maneja claves.
+
+Un envío que agotó el plazo no se cancela: el sobre puede guardarse después.
+No hace daño, porque el mismo sobre va también por los buzones y el receptor
+descarta los duplicados por su id.
 
 ## 5. Los cuatro tipos de error
 
