@@ -12,7 +12,8 @@ container (``docker exec``) and reads the same file.
 The file holds the endpoint and a newline (``127.0.0.1:41873``). It is
 written whole (a temporary file renamed over it), so a reader never sees half
 of it, and removed when the device stops cleanly. A device that died leaves
-it behind: whoever reads it finds nobody answering there.
+it behind: whoever reads it finds nobody answering there, and ``is_running``
+tells the two apart.
 """
 
 from __future__ import annotations
@@ -21,16 +22,23 @@ import contextlib
 import os
 from pathlib import Path
 
+from source.adapters.cli.client_api import ClientUnavailableError
+from source.adapters.system.net.tcp_remote_client import ControlError, TcpRemoteClient
 from source.domain.endpoint import Endpoint
 
 __all__ = [
     "control_file",
+    "device_answers",
+    "is_running",
     "read_control_file",
     "remove_control_file",
     "write_control_file",
 ]
 
 SUFFIX = ".control"
+
+RUNNING_CHECK_MS = 1_000
+"""How long to wait for the control port of a device that may be running."""
 
 
 def control_file(devices_dir: Path, device: str) -> Path:
@@ -67,3 +75,25 @@ def remove_control_file(path: Path, endpoint: Endpoint) -> None:
     if read_control_file(path) == endpoint:
         with contextlib.suppress(FileNotFoundError):
             path.unlink()
+
+
+def device_answers(endpoint: Endpoint) -> bool:
+    """Does a device answer at the control port ``endpoint``?"""
+    # Ask the cheapest question there is, and wait only a little.
+    with TcpRemoteClient(endpoint, timeout_ms=RUNNING_CHECK_MS) as client:
+        try:
+            client.logged_in()
+        except (ClientUnavailableError, ControlError):
+            # Nobody answers, or something that is not a device.
+            return False
+    return True
+
+
+def is_running(path: Path) -> bool:
+    """Does a device answer at the control port written in ``path``?
+
+    False if there is no file, or if nobody answers there: then the file was
+    left by a device that died.
+    """
+    endpoint = read_control_file(path)
+    return endpoint is not None and device_answers(endpoint)

@@ -47,14 +47,12 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import TextIO
 
-from source.adapters.cli.client_api import ClientUnavailableError
 from source.adapters.system.client_host import DEFAULT_TICK_INTERVAL_MS, ClientHost
 from source.adapters.system.clock import SystemClock
 from source.adapters.system.net.control_server import ControlServer
 from source.adapters.system.net.rpc import RpcClient
 from source.adapters.system.net.tcp_gateway import TcpNodeGateway
 from source.adapters.system.net.tcp_peer_transport import check_hosts
-from source.adapters.system.net.tcp_remote_client import ControlError, TcpRemoteClient
 from source.adapters.system.sqlite.sqlite_local_store import SqliteLocalStore
 from source.application.observability import get_logger
 from source.application.use_cases.client_app import ClientApp
@@ -73,7 +71,7 @@ from source.composition.cluster_config import (
 )
 from source.composition.control_file import (
     control_file,
-    read_control_file,
+    is_running,
     remove_control_file,
     write_control_file,
 )
@@ -98,9 +96,6 @@ log = get_logger(__name__)
 EXIT_OK = 0
 EXIT_CANNOT_START = 1
 EXIT_USAGE = 2
-
-RUNNING_CHECK_MS = 1_000
-"""How long to wait for the control port of a device that may be running."""
 
 
 class AlreadyRunningError(Exception):
@@ -171,24 +166,6 @@ class Device:
         self._store.close()
         # 7. Remove the control file, unless a newer device wrote its own.
         remove_control_file(self._control_path, endpoint)
-
-
-def is_running(path: Path) -> bool:
-    """Does a device answer at the control port written in ``path``?"""
-    # 1. No file (or not an endpoint): no device is running.
-    endpoint = read_control_file(path)
-    if endpoint is None:
-        return False
-    # 2. Ask the control port the cheapest question there is.
-    with TcpRemoteClient(endpoint, timeout_ms=RUNNING_CHECK_MS) as client:
-        try:
-            client.logged_in()
-        except (ClientUnavailableError, ControlError):
-            # 3. Nobody answers, or something that is not a device: the file
-            #    was left by a device that died.
-            return False
-    # 4. A device answered: it is running.
-    return True
 
 
 def start_device(
