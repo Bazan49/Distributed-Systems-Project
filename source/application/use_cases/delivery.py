@@ -5,8 +5,8 @@ outbox. For each message whose turn has come::
 
     receiver online, at an endpoint? (presence)
       yes -> try the direct path there with a SHORT deadline
-               delivered    -> DELIVERED; it never touches a mailbox
-               unreachable  -> fall through to the mailbox
+               the receiver's signed ack -> DELIVERED; it never touches a mailbox
+               anything else             -> fall through to the mailbox
       no / unknown -> mailbox
     deposit in the receiver's mailbox nodes (quorum)
       accepted -> ACCEPTED; the nodes hold it, no more retries
@@ -22,6 +22,10 @@ Design decisions:
   round.
 * **A failed direct send is not a failed attempt.** It is the signal to use
   the mailbox. Only a refused deposit counts as an attempt.
+* **Delivered means proven.** Anyone may answer at the endpoint, so a direct
+  send counts only with an acknowledgement signed by the receiver for that
+  very message (``check_direct_ack``). Believing a false one would mark the
+  message delivered and never deposit it: it would be lost.
 * **Equal jitter backoff.** The wait after the n-th failed attempt is drawn
   uniformly from ``[c/2, c]`` with ``c = min(cap, base * 2^(n-1))``. The
   random half spreads clients that failed together (so they do not all
@@ -39,7 +43,8 @@ Design decisions:
   crash between sending and persisting means the message is sent again,
   and the receiver drops the copy as a duplicate.
 * **No private key needed.** Envelopes were signed when queued, so
-  delivering them is a matter of moving bytes.
+  delivering them is a matter of moving bytes; checking an acknowledgement
+  needs only the receiver's public key, which it carries.
 
 Collaborators. Delivery needs two things from the node side, each declared
 below as a small interface so that it depends only on what it uses:
@@ -68,15 +73,16 @@ from typing import Protocol
 
 from source.application.observability import get_logger
 from source.application.ports.clock import ClockPort
+from source.application.ports.crypto import CryptoPort
 from source.application.ports.local_store import LocalStorePort
 from source.application.ports.peer_transport import PeerTransportPort
+from source.application.use_cases.direct_ack import check_direct_ack
 from source.domain.canonical import is_int
 from source.domain.endpoint import Endpoint
 from source.domain.envelope import Envelope
 from source.domain.identifiers import ConversationId, MessageId, UserId
 from source.domain.messages import OutgoingMessage
 from source.domain.outgoing_status import OutgoingStatus, advance
-from source.domain.records import DirectSendResult
 
 __all__ = [
     "DeliveryOutcome",
@@ -228,10 +234,12 @@ class DeliveryService:
         mailbox: MailboxDepositor,
         presence: PresenceLookup,
         clock: ClockPort,
+        crypto: CryptoPort,
         policy: DeliveryPolicy | None = None,
         rng: random.Random | None = None,
     ) -> None:
         """Args:
+        crypto: checks the signature of direct acknowledgements.
         rng: source of the jitter. By default ``random.SystemRandom``, which
             draws from the operating system (``os.urandom``): it needs no
             seed, and two clients started at the same moment never share a
@@ -243,6 +251,7 @@ class DeliveryService:
         self._mailbox = mailbox
         self._presence = presence
         self._clock = clock
+        self._crypto = crypto
         self._policy = policy if policy is not None else DeliveryPolicy()
         self._rng = rng if rng is not None else random.SystemRandom()
 
@@ -319,15 +328,27 @@ class DeliveryService:
 
         endpoint = endpoints[receiver]
         if endpoint is not None:
-            sent = self._peers.send_direct(
+            ack = self._peers.send_direct(
                 receiver, endpoint, message.envelope, self._policy.direct_timeout_ms
             )
-            if sent is DirectSendResult.DELIVERED:
+            if ack is not None and check_direct_ack(
+                ack,
+                message_id=message.message_id,
+                receiver=receiver,
+                crypto=self._crypto,
+            ):
                 self._save(message, OutgoingStatus.DELIVERED)
                 log.info(
                     "delivery.direct_delivered", msg=message.message_id, seq=message.seq
                 )
                 return DeliveryOutcome.DELIVERED_DIRECT
+            if ack is not None:
+                # Someone answered, but not the receiver for this message.
+                log.warning(
+                    "delivery.direct_ack_rejected",
+                    msg=message.message_id,
+                    endpoint=str(endpoint),
+                )
             # A peer that just failed is not worth another direct try this round.
             endpoints[receiver] = None
 

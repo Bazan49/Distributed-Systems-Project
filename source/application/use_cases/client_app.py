@@ -9,7 +9,8 @@ Two lifetimes:
   logged in: the transport is addressed by the user's id (in Ray, the inbox
   ``client-<id>``), and the directory client signs presence records with the
   private key. So ``ClientApp`` receives a factory, ``peers_for(user_id)``,
-  rather than a transport.
+  rather than a transport. The transport never gets the key: the app signs
+  what it acknowledges, as it signs everything else.
 
 The periodic work of a connected client lives in ``tick()``, in this order:
 
@@ -28,8 +29,9 @@ The caller decides the cadence (a CLI loop, a Ray actor timer, a test).
 
 Direct envelopes from peers arrive through ``receive_direct``: the peer
 transport is told to call it on login. An envelope is confirmed to its sender
-only if it was settled; otherwise the transport reports a failure and the
-sender falls back to the mailboxes.
+only if it was settled, with an acknowledgement signed by the user
+(``DirectAck``); otherwise none goes back and the sender falls back to the
+mailboxes.
 
 Change listeners (``add_change_listener``) are called when a conversation
 may look different: messages were stored in the history (texts, contact
@@ -37,7 +39,7 @@ messages), or a sent message changed state (delivered, accepted by the
 mailboxes, expired). Never for a tick that changed nothing, so an
 interface can wait for them instead of polling.
 
-Not thread-safe: the caller serialises calls (the Ray client actor holds one lock).
+Not thread-safe: the caller serialises calls (``ClientHost`` holds one lock).
 It depends only on ports, the other use cases and the domain: no Ray, no SQLite.
 """
 
@@ -82,6 +84,7 @@ from source.application.use_cases.receive_messages import (
 from source.application.use_cases.send_message import SendMessageService
 from source.domain.canonical import is_int
 from source.domain.contacts import ContactState
+from source.domain.direct_ack import DirectAck
 from source.domain.envelope import Envelope, MessageKind
 from source.domain.identifiers import Alias, ConversationId, MessageId, UserId
 from source.domain.mailbox_access import (
@@ -537,6 +540,7 @@ class ClientApp:
             self._quorum,
             directory,
             self._clock,
+            self._crypto,
             self._delivery_policy,
             self._rng,
         )
@@ -564,10 +568,21 @@ class ClientApp:
         log.info("session.started", user=identity.user_id)
         return self._profile(identity)
 
-    def _on_direct(self, envelope: Envelope) -> None:
-        """Listener for the peer transport: raising means "not delivered"."""
+    def _on_direct(self, envelope: Envelope) -> DirectAck:
+        """Listener for the peer transport: the user's signed acknowledgement.
+
+        Signed only after the envelope was settled, so the sender marks it
+        delivered only when it really was. Raising means "not delivered":
+        no acknowledgement goes back, and the sender uses the mailboxes.
+        """
         if not self.receive_direct(envelope).acknowledge:
             raise EnvelopeNotAcceptedError("envelope not settled")
+        identity = self._require_session().identity
+        return DirectAck.build(
+            message_id=envelope.message_id,
+            public_key=identity.public_key,
+            sign=lambda data: self._crypto.sign(identity.private_key, data),
+        )
 
     def _deliver(self, session: _Session) -> DeliveryReport:
         """Run one delivery round now, right after something was queued.

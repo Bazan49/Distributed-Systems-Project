@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from source.adapters.memory.crypto import FakeCrypto
 from source.domain.contacts import Contact, ContactState
+from source.domain.direct_ack import DirectAck
 from source.domain.directory import build_record
 from source.domain.envelope import (
     Envelope,
@@ -168,6 +169,13 @@ def signed_by(person: Person) -> Callable[[bytes], bytes]:
     """A ``sign`` callback that signs with ``person``'s private key (FakeCrypto)."""
     crypto = FakeCrypto()
     return lambda data: crypto.sign(person.keys.private_key, data)
+
+
+def direct_ack_by(person: Person, message_id: MessageId) -> DirectAck:
+    """``person``'s signed acknowledgement of a direct delivery of ``message_id``."""
+    return DirectAck.build(
+        message_id=message_id, public_key=person.keys.public_key, sign=signed_by(person)
+    )
 
 
 def collect_request(
