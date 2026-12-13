@@ -6,8 +6,9 @@ Two lifetimes:
   membership and the quorum client. They need no private key.
 * **Per session** (built on login, dropped on logout): the peer transport,
   the directory client and the delivery policy. They all depend on WHO is
-  logged in: the transport is addressed by the user's id (in Ray, the inbox
-  ``client-<id>``), and the directory client signs presence records with the
+  logged in: the transport is opened for this session (with Ray, an inbox
+  named after the user's id; over TCP, a server whose endpoint the presence
+  announces), and the directory client signs presence records with the
   private key. So ``ClientApp`` receives a factory, ``peers_for(user_id)``,
   rather than a transport. The transport never gets the key: the app signs
   what it acknowledges, as it signs everything else.
@@ -242,8 +243,8 @@ class TickReport:
 class _Session:
     """What exists only while someone is logged in, and depends on who it is.
 
-    The unlocked identity (it signs and decrypts), the peer transport (it is
-    addressed by the user's id), the directory client (it publishes the
+    The unlocked identity (it signs and decrypts), the peer transport (it
+    listens for this session), the directory client (it publishes the
     user's presence) and the delivery service (it sends through both).
     Logging out drops all of it.
     """
@@ -527,9 +528,10 @@ class ClientApp:
         # 1. Close any previous session: logging in again replaces it.
         self.logout()
 
-        # 2. Build what depends on WHO is logged in. The direct transport is
-        #    addressed by the user's id; the directory client signs presence
-        #    records with their key; delivery sends through both.
+        # 2. Get what depends on WHO is logged in. ``peers_for`` gives a new
+        #    direct transport for this session, built by the deployment; the
+        #    directory client signs presence records with the user's key;
+        #    delivery sends through both.
         peers = self._peers_for(identity.user_id)
         directory = DirectoryClient(
             identity, self._quorum, self._crypto, self._clock, self._presence_policy
