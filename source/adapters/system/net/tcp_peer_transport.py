@@ -53,12 +53,25 @@ from source.domain.envelope import Envelope
 from source.domain.identifiers import UserId
 from source.domain.node_replies import ErrorCode, NodeError
 
-__all__ = ["DELIVER", "TcpPeerTransport"]
+__all__ = ["DELIVER", "TcpPeerTransport", "check_hosts"]
 
 log = get_logger(__name__)
 
 DELIVER = "deliver"
 ANY_HOST = "0.0.0.0"  # noqa: S104 - compared, never bound here
+
+
+def check_hosts(host: str, advertised_host: str | None) -> None:
+    """Can a device listen on ``host`` and be announced as ``advertised_host``?
+
+    Raises:
+        ValueError: ``host`` is ``0.0.0.0`` without ``advertised_host``, or the
+            host to announce is not a valid host name or address.
+    """
+    if host == ANY_HOST and advertised_host is None:
+        raise ValueError(f"listening on {ANY_HOST} needs a host to advertise")
+    # Any valid port (the real one is not chosen yet): only the host is checked.
+    Endpoint(advertised_host or host, 1)
 
 
 class TcpPeerTransport:
@@ -79,7 +92,7 @@ class TcpPeerTransport:
             device; ``None`` makes one, closed by ``close``.
 
     Raises:
-        ValueError: ``host`` is ``0.0.0.0`` and no ``advertised_host`` is given.
+        ValueError: see ``check_hosts``.
     """
 
     def __init__(
@@ -90,8 +103,7 @@ class TcpPeerTransport:
         guard: AbstractContextManager[Any] | None = None,
         rpc: RpcClient | None = None,
     ) -> None:
-        if host == ANY_HOST and advertised_host is None:
-            raise ValueError(f"listening on {ANY_HOST} needs an advertised_host")
+        check_hosts(host, advertised_host)
         self._host = host
         self._port = port
         self._advertised_host = advertised_host

@@ -22,7 +22,11 @@ from source.adapters.memory.clock import ManualClock
 from source.adapters.memory.crypto import FakeCrypto
 from source.adapters.memory.local_store import MemoryLocalStore
 from source.adapters.system.net.rpc import RpcClient, RpcServer
-from source.adapters.system.net.tcp_peer_transport import DELIVER, TcpPeerTransport
+from source.adapters.system.net.tcp_peer_transport import (
+    DELIVER,
+    TcpPeerTransport,
+    check_hosts,
+)
 from source.application.use_cases.delivery import DeliveryOutcome, DeliveryService
 from source.application.use_cases.identity import UnlockedIdentity
 from source.application.use_cases.send_message import SendMessageService
@@ -252,11 +256,20 @@ def test_the_guard_is_held_while_the_client_takes_the_envelope() -> None:
 
 
 def test_on_every_interface_it_announces_the_advertised_host() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="advertise"):
         TcpPeerTransport(host="0.0.0.0")  # noqa: S104 - checked, never bound
     with TcpPeerTransport(host="0.0.0.0", advertised_host="dev-bob") as bob:  # noqa: S104
         endpoint = bob.start_listening(bobs_ack)
     assert endpoint.host == "dev-bob"
+
+
+def test_a_host_that_cannot_be_announced_is_refused_before_listening() -> None:
+    with pytest.raises(ValueError):
+        TcpPeerTransport(advertised_host="Not A Host")
+    with pytest.raises(ValueError):
+        check_hosts("Not A Host", None)
+    check_hosts("0.0.0.0", "dev-bob")  # noqa: S104 - checked, never bound
+    check_hosts("127.0.0.1", None)
 
 
 def test_closing_leaves_a_shared_rpc_client_open(rpc: RpcClient) -> None:
