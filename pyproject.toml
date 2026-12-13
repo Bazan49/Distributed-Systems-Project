@@ -116,7 +116,10 @@ source_modules = [
     "source.adapters.system.service_node",
     "source.adapters.system.net",
     "source.composition.cluster_config",
+    "source.composition.control_file",
+    "source.composition.device_main",
     "source.composition.node_main",
+    "source.composition.tcp_network",
 ]
 forbidden_modules = ["ray", "source.adapters.system.ray"]
 
