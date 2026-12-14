@@ -8,6 +8,7 @@ class InMemoryMailboxStore:
 
     def __init__(self) -> None:
         self._queues: dict[UserId, dict[MessageId, tuple[Envelope, int]]] = {}
+        self._nonces: dict[str, int] = {}  # nonce -> forget after (ms)
 
     def put(self, envelope: Envelope, expires_at_ms: int) -> PutOutcome:
         queue = self._queues.setdefault(envelope.receiver, {})
@@ -36,3 +37,15 @@ class InMemoryMailboxStore:
                 del queue[message_id]
                 removed += 1
         return removed
+
+    def remember_nonce(self, nonce: str, forget_after_ms: int) -> bool:
+        if nonce in self._nonces:
+            return False
+        self._nonces[nonce] = forget_after_ms
+        return True
+
+    def forget_nonces(self, now_ms: int) -> int:
+        old = [n for n, until in self._nonces.items() if until < now_ms]
+        for nonce in old:
+            del self._nonces[nonce]
+        return len(old)

@@ -636,6 +636,24 @@ def test_a_bad_method_name_is_a_bug_of_the_caller(client: RpcClient) -> None:
         client.call(Endpoint("127.0.0.1", 1), "Echo", b"", 100)
 
 
+def test_a_request_too_big_for_a_frame_is_a_bug_of_the_caller(
+    server: RpcServer, client: RpcClient, methods: Methods
+) -> None:
+    """Nothing is sent and nothing stays waiting: the connection is still usable."""
+    address = endpoint_of(server)
+    assert client.call(address, "echo", b"1", 1000).ok
+    too_big = b"x" * MAX_FRAME_BYTES
+    with pytest.raises(ValueError, match="frame"):
+        client.call(address, "echo", too_big, 1000)
+    calls = [Call("a", address, "echo", b"2"), Call("b", address, "echo", too_big)]
+    with pytest.raises(ValueError, match="frame"):
+        client.call_many(calls, 1000, as_ok, counts_ok)  # then none is made
+
+    assert client._connections[address].waiting == {}
+    assert client.call(address, "echo", b"3", 1000).ok
+    assert methods.runs == {"echo": 2}
+
+
 def test_a_server_needs_a_worker() -> None:
     with pytest.raises(ValueError):
         RpcServer("127.0.0.1", 0, {}, workers=0)
@@ -660,6 +678,26 @@ def test_the_server_closes_idle_connections(methods: Methods) -> None:
         with sock:
             _, took = timed(lambda: read_frame(sock, idle_timeout=2))
             assert took < 1  # closed by the server, not by our own limit
+
+
+def test_a_call_longer_than_the_idle_time_keeps_its_connection(
+    methods: Methods,
+) -> None:
+    """Idle counts from the last request or answer, never with a call running."""
+    with RpcServer("127.0.0.1", 0, methods.table(), idle_timeout=0.2) as srv:
+        sock = socket.create_connection(srv.address)
+        with sock:
+            slow = Request(new_request_id(), "sleep", b"500", 2000)
+            sock.sendall(encode_frame(slow.to_bytes()))
+            assert answer(sock) == Response(slow.id, result=b"500")  # still open
+
+            time.sleep(0.1)  # 0.6 s since the request, 0.1 s since the answer
+            again = Request(new_request_id(), "echo", b"again", 1000)
+            sock.sendall(encode_frame(again.to_bytes()))
+            assert answer(sock) == Response(again.id, result=b"again")
+
+            closed, took = timed(lambda: read_frame(sock, idle_timeout=2))
+            assert closed is None and took < 1  # then idle: closed by the server
 
 
 def test_closing_the_server_ends_its_connections(

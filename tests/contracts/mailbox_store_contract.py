@@ -80,3 +80,20 @@ class MailboxStoreContract:
         store.put(make_envelope(), NOW + 100)
         assert store.purge_expired(NOW) == 1
         assert store.purge_expired(NOW) == 0
+
+    # ---- seen nonces (replay guard, D12) ----
+    def test_a_nonce_is_remembered_once(self, store: MailboxStorePort) -> None:
+        assert store.remember_nonce("a" * 32, NOW + 100)
+        assert not store.remember_nonce("a" * 32, NOW + 999)  # a replay
+        assert store.remember_nonce("b" * 32, NOW + 100)
+
+    def test_forget_nonces_only_forgets_the_expired(
+        self, store: MailboxStorePort
+    ) -> None:
+        store.remember_nonce("old", NOW - 1)
+        store.remember_nonce("edge", NOW)  # its request is still fresh at NOW
+        store.remember_nonce("new", NOW + 1)
+        assert store.forget_nonces(NOW) == 1
+        assert store.remember_nonce("old", NOW + 100)  # forgotten
+        assert not store.remember_nonce("edge", NOW + 100)
+        assert not store.remember_nonce("new", NOW + 100)

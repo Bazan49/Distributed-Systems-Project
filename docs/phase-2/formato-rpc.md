@@ -19,8 +19,16 @@
   la trama se descarta: nunca se procesa una trama incompleta.
 - Una vez llegada la cabecera, el contenido debe llegar en 5 s; si no, se
   cierra la conexión (así un emisor lento no retiene un hilo del servidor).
-- Una conexión puede llevar varias peticiones seguidas. Se cierra si pasa
-  30 s sin tráfico.
+- Una conexión puede llevar varias peticiones seguidas, también a la vez.
+  El servidor la cierra cuando está **inactiva**: ninguna llamada suya en
+  curso y 30 s desde su última petición o su última respuesta. Una llamada
+  que dura más de 30 s mantiene abierta su conexión hasta que responde.
+- Quien llama deja de reutilizar una conexión sin llamadas pendientes a los
+  20 s de su última petición o respuesta, y abre otra. Los dos cuentan desde
+  los mismos momentos, así que quedan 10 s de margen: una petición nueva
+  nunca sale cuando el servidor está cerrando.
+- Una petición que no cabe en una trama no se envía: es un error de quien
+  llama (`ValueError`), como un nombre de método inválido.
 
 ## 2. JSON canónico
 

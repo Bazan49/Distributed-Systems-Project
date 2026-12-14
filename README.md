@@ -41,7 +41,7 @@ folder and with the virtual environment active.
 **1. Start the service nodes** (terminal 1):
 
 ```bash
-python -m source.composition.launcher
+python -m source.composition.ray_launcher
 ```
 
 Wait for `READY` and leave it running. It starts Ray on this machine and the 5
@@ -82,7 +82,7 @@ To try other values, copy it to `config/cluster.local.json` (ignored by git)
 and pass it to both: to the launcher as an argument and to the interface with
 `--config`.
 
-### Phase 2: one node without Ray
+### Phase 2: without Ray
 
 Phase 2 replaces Ray with our own RPC over TCP. A single service node can
 already run as its own process:
@@ -94,8 +94,18 @@ python -m source.composition.node_main --node node-1
 It listens on the port of its address in `config/cluster.json`, keeps its
 databases in `data/cluster/nodes/node-1/`, prints `READY node-1 <address>`
 and stops cleanly with `Ctrl+C`. Options: `--config` (another configuration)
-and `--bind` (the interface to listen on, e.g. `0.0.0.0` in Docker). The
-clients do not talk to it yet: that comes with the TCP gateway.
+and `--bind` (the interface to listen on, e.g. `0.0.0.0` in Docker).
+
+To start every node of the configuration, and some devices, as local
+processes:
+
+```bash
+python -m source.composition.launcher --device alice --device bob
+```
+
+It prints the `READY` line of each process, then `READY nodes=5 devices=2`.
+`Ctrl+C` stops the devices first, then the nodes. The interface of a device
+it started opens with `python -m source.composition.cli --device alice`.
 
 ## Web interface (Let'sTalk)
 
@@ -105,7 +115,7 @@ web interface is called **Let'sTalk** and is in Spanish.
 **1. Start the service nodes** as above (terminal 1):
 
 ```bash
-python -m source.composition.launcher
+python -m source.composition.ray_launcher
 ```
 
 **2. Start the web interface of each device**, one terminal and one port per

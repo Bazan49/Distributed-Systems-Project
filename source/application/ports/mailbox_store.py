@@ -43,3 +43,18 @@ class MailboxStorePort(Protocol):
     def purge_expired(self, now_ms: int) -> int:
         """Delete every envelope with ``expires_at_ms <= now_ms`` and return how many."""
         ...
+
+    def remember_nonce(self, nonce: str, forget_after_ms: int) -> bool:
+        """Record that a mailbox request with ``nonce`` was used (replay guard).
+
+        Returns True the first time, False if ``nonce`` is already recorded
+        (a replay). Check and record are ONE atomic step, so two copies of a
+        request arriving at once cannot both pass. The nonce is kept until
+        ``forget_after_ms``: after that its request is stale anyway. A durable
+        adapter keeps it across restarts (decision D12).
+        """
+        ...
+
+    def forget_nonces(self, now_ms: int) -> int:
+        """Delete every nonce with ``forget_after_ms < now_ms`` and return how many."""
+        ...

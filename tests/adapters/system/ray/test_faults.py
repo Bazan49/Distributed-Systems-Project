@@ -37,7 +37,7 @@ from source.composition.faults import (
     reconnect_client,
     restart_node,
 )
-from source.composition.launcher import (
+from source.composition.ray_launcher import (
     RunningCluster,
     client_actor_name,
     launch,

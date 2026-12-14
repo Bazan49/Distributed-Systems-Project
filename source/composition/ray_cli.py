@@ -40,8 +40,8 @@ from source.adapters.cli.console import TerminalConsole
 from source.adapters.system.ray.ray_gateway import DiscoveryError, RayNodeGateway
 from source.adapters.system.ray.remote_client import RemoteClient
 from source.composition.client import ClientSettings, KdfStrength, valid_device_name
-from source.composition.launcher import DEFAULT_CONFIG, ConfigError, load_config
 from source.composition.logging_setup import configure_logging
+from source.composition.ray_launcher import DEFAULT_CONFIG, ConfigError, load_config
 from source.composition.ray_network import start_ray_client
 from source.domain.node_id import NodeId
 
@@ -113,7 +113,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConnectionError:
         print(
             "No encuentro el clúster de Ray. Arranca antes el sistema:\n"
-            "  python -m source.composition.launcher",
+            "  python -m source.composition.ray_launcher",
             file=sys.stderr,
         )
         return 2

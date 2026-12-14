@@ -23,6 +23,9 @@ Server (``RpcServer``)
   ``id: null`` and the connection is closed. A request that is not valid
   gets ``rejected``/``malformed`` (with its ``id`` if it could be read), and
   the connection goes on: the frames are still in step.
+- An idle connection is closed: no call of it in progress, and nothing for
+  ``idle_timeout`` (30 s) since its last request or its last answer. A call
+  that runs longer than that keeps its connection open until it answers.
 
 Client (``RpcClient``)
 ======================
@@ -30,6 +33,10 @@ Client (``RpcClient``)
 - One connection per address, reused by every call and shared by threads;
   a reader thread hands each answer to the call with that ``id``. An answer
   nobody waits for (its call already timed out) is ignored.
+- A connection with no call waiting is not reused after ``CLIENT_IDLE_S``
+  (20 s) since its last request or answer: the server, which counts from
+  the same moments, keeps it 10 s longer, so a request never meets that
+  close.
 - ``call`` waits at most its ``timeout_ms`` in total: connecting, sending
   and the answer. It sends what is LEFT of it as ``deadline_ms``.
 - ``call_many`` sends every call at the same time with one total deadline,
@@ -69,6 +76,7 @@ from source.adapters.system.net.framing import (
     BODY_TIMEOUT_S,
     IDLE_TIMEOUT_S,
     FrameError,
+    FrameIdle,
     FrameRejected,
     FrameTimeout,
     read_frame,
@@ -104,7 +112,8 @@ MAX_METHOD_LENGTH = 64
 METHOD_PATTERN = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*")
 REQUEST_ID_BYTES = 16  # 22 characters in base64url
 # The client stops reusing a connection idle for this long, well before the
-# server closes it (IDLE_TIMEOUT_S): a call never races against that close.
+# server closes it (IDLE_TIMEOUT_S). Both count from the last request or
+# answer, so a new request never races against that close.
 CLIENT_IDLE_S = IDLE_TIMEOUT_S * 2 / 3
 
 
@@ -296,7 +305,11 @@ Method = Callable[[bytes], bytes]
 
 # ============================== the server ==============================
 class _ServerConnection:
-    """One accepted connection: its socket and the lock its writers share."""
+    """One accepted connection: its socket, its writers' lock, and its calls.
+
+    It counts its calls in progress (queued or running) and remembers its
+    last activity (a request read, a call ended), to know when it is idle.
+    """
 
     def __init__(self, sock: socket.socket, peer: Any) -> None:
         # The reader and the writers each use their own socket object: a
@@ -307,6 +320,25 @@ class _ServerConnection:
         self.peer = peer
         self.write_lock = threading.Lock()
         self.closed = False
+        self._lock = threading.Lock()
+        self._calls = 0
+        self._last_activity = time.monotonic()
+
+    def activity(self, calls: int = 0) -> None:
+        """Something happened now; ``calls`` started (+1) or ended (-1)."""
+        with self._lock:
+            self._calls += calls
+            self._last_activity = time.monotonic()
+
+    def idle_left(self, idle_timeout: float) -> float:
+        """How long it may still wait for a request before it is idle.
+
+        With a call in progress, never idle: a whole ``idle_timeout`` more.
+        """
+        with self._lock:
+            if self._calls > 0:
+                return idle_timeout
+            return idle_timeout - (time.monotonic() - self._last_activity)
 
     def send(self, response: Response) -> None:
         """Write one response; on any failure, close the connection."""
@@ -423,8 +455,13 @@ class RpcServer:
         """Read the frames of one connection and queue its requests."""
         try:
             while not self._stop.is_set():
+                left = connection.idle_left(self._idle_timeout)
+                if left <= 0:
+                    return  # idle: no call in progress, nothing for a while
                 try:
-                    data = read_frame(connection.sock, self._idle_timeout)
+                    data = read_frame(connection.sock, left)
+                except FrameIdle:
+                    continue  # nothing read: see again if it is idle
                 except FrameRejected as exc:
                     log.warning(
                         "rpc.bad_frame", peer=connection.peer, length=exc.length
@@ -432,16 +469,18 @@ class RpcServer:
                     connection.send(_malformed(None, str(exc)))
                     return
                 except (FrameError, OSError):
-                    return  # cut, idle or too slow: just close
+                    return  # cut, or too slow in the middle of a frame
                 if data is None:
                     return  # the client closed: the normal end
                 arrival = time.monotonic()
                 try:
                     request = Request.from_bytes(data)
                 except FormatError as exc:
+                    connection.activity()
                     connection.send(_malformed(request_id_of(data), str(exc)))
                     continue
                 limit = arrival + request.deadline_ms / 1000
+                connection.activity(calls=+1)  # ends in _work, answered or not
                 self._jobs.put(_Job(connection, request, limit))
         finally:
             connection.close()
@@ -454,12 +493,17 @@ class RpcServer:
             job = self._jobs.get()
             if job is None:
                 return
-            if time.monotonic() > job.limit:
-                log.debug(
-                    "rpc.expired", method=job.request.method, peer=job.connection.peer
-                )
-                continue  # nobody is waiting: neither run it nor answer
-            job.connection.send(self._run(job.request))
+            try:
+                if time.monotonic() > job.limit:
+                    log.debug(
+                        "rpc.expired",
+                        method=job.request.method,
+                        peer=job.connection.peer,
+                    )
+                    continue  # nobody is waiting: neither run it nor answer
+                job.connection.send(self._run(job.request))
+            finally:
+                job.connection.activity(calls=-1)
 
     def _run(self, request: Request) -> Response:
         method = self._methods.get(request.method)
@@ -618,10 +662,12 @@ class RpcClient:
         Never raises for what happens on the network: that is the ``Outcome``.
 
         Raises:
-            ValueError: ``timeout_ms`` is not from 1 to 60 000, or ``method``
-                is not a valid name (a bug of the caller).
+            ValueError: ``timeout_ms`` is not from 1 to 60 000, ``method``
+                is not a valid name, or the request does not fit in one
+                frame (bugs of the caller: nothing is sent).
         """
         _check_timeout(timeout_ms)
+        _check_request(method, args)
         return self._call(address, method, args, time.monotonic() + timeout_ms / 1000)
 
     def call_many(
@@ -644,13 +690,17 @@ class RpcClient:
           ``read(key, timeout)``;
         - when ``required`` was reached first, the calls still out are left
           out. They are not cancelled: their answers, if any, are ignored.
+
+        Raises:
+            ValueError: as ``call``, for any of the calls (then none is
+                made), or two calls share a key.
         """
         _check_timeout(timeout_ms)
         keys = [c.key for c in calls]
         if len(set(keys)) != len(keys):
             raise ValueError("each call needs its own key")
         for each in calls:
-            _check_method(each.method)
+            _check_request(each.method, each.args)
         deadline = time.monotonic() + timeout_ms / 1000
         finished: queue.Queue[tuple[K, Outcome]] = queue.Queue()
 
@@ -694,24 +744,27 @@ class RpcClient:
         if left_ms < 1:
             return TIMEOUT_OUTCOME
         request = Request(new_request_id(), method, args, min(left_ms, MAX_DEADLINE_MS))
+        data = request.to_bytes()  # fits: checked by call / call_many
         try:
             waiting = connection.expect(request.id)
         except ConnectionError:
             return UNREACHABLE_OUTCOME
         try:
-            with connection.write_lock:
-                write_frame(
-                    connection.writer, request.to_bytes(), timeout=left_ms / 1000
-                )
-        except (FrameError, OSError) as exc:
-            # Part of a frame may have left: the stream is out of step.
-            connection.close()
-            self._drop(connection)
-            if isinstance(exc, FrameTimeout):
-                return TIMEOUT_OUTCOME
-            return UNREACHABLE_OUTCOME
-        waiting.done.wait(max(deadline - time.monotonic(), 0))
-        connection.forget(request.id)  # from now on, its answer is ignored
+            try:
+                with connection.write_lock:
+                    write_frame(connection.writer, data, timeout=left_ms / 1000)
+            except (FrameError, OSError) as exc:
+                # Part of a frame may have left: the stream is out of step.
+                connection.close()
+                self._drop(connection)
+                if isinstance(exc, FrameTimeout):
+                    return TIMEOUT_OUTCOME
+                return UNREACHABLE_OUTCOME
+            waiting.done.wait(max(deadline - time.monotonic(), 0))
+        finally:
+            # Whatever happened, it stops waiting: an answer for it will be
+            # ignored, and the connection can be seen idle again.
+            connection.forget(request.id)
         return (
             waiting.outcome
             if waiting.done.is_set() and waiting.outcome
@@ -756,6 +809,20 @@ class RpcClient:
 def _check_timeout(timeout_ms: int) -> None:
     if not is_int(timeout_ms) or not 1 <= timeout_ms <= MAX_DEADLINE_MS:
         raise ValueError(f"timeout_ms must be from 1 to {MAX_DEADLINE_MS}")
+
+
+def _check_request(method: str, args: bytes) -> None:
+    """A valid method name, and a request that fits in one frame.
+
+    Measured with the longest ``deadline_ms``, the size a request of this
+    method and ``args`` can reach.
+    """
+    _check_method(method)
+    size = len(Request(new_request_id(), method, args, MAX_DEADLINE_MS).to_bytes())
+    if size > MAX_FRAME_BYTES:
+        raise ValueError(
+            f"the request is {size} bytes, more than one frame ({MAX_FRAME_BYTES})"
+        )
 
 
 def _check_method(method: str) -> None:

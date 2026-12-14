@@ -28,12 +28,15 @@ Wire format (what crosses the process boundary):
   the node is alive. A storage failure is NOT a refusal: it raises, and the
   caller sees the call fail, exactly like a crash.
 
-The services keep unsynchronised state in memory (the replay guard, the
-membership view), so every method that touches them holds the node's lock
-(``_serialized``): several calls, and the purge thread, may run at once.
+The services keep unsynchronised state in memory (the membership view), so
+every method that touches them holds the node's lock (``_serialized``):
+several calls, and the purge thread, may run at once. The nonces already
+seen are NOT in memory: they live in ``mailbox.db`` until their request is
+stale, so a restarted node still refuses a replay (decision D12).
 
 Purging: a node is a TEMPORARY relay, not a permanent database. Envelopes
-nobody collected (after the mailbox TTL) and expired presence records are
+nobody collected (after the mailbox TTL), nonces of requests that are stale
+by now, and expired presence records are
 already never handed out, but they would stay on disk forever, with the
 metadata of who wrote to whom and when each user was online. So the node
 deletes them itself:

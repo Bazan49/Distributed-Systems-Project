@@ -15,10 +15,10 @@ by ``rpc.py``. Its promises:
 - A length of 0 or above ``MAX_FRAME_BYTES`` is ``FrameRejected`` as soon as
   the header arrives: the content is NOT read (the receiver answers
   ``rejected``/``malformed`` and closes; the stream is out of step anyway).
-- Waiting has a limit. Up to ``idle_timeout`` for a frame to start (30 s
-  without traffic closes a connection); once the header is in, the content
-  must arrive within ``body_timeout`` (5 s), so a slow sender cannot hold a
-  server thread.
+- Waiting has a limit. Up to ``idle_timeout`` for a frame to start
+  (``FrameIdle``: nothing was read, so the reader may wait again); once the
+  header is in, the content must arrive within ``body_timeout`` (5 s), so a
+  slow sender cannot hold a server thread.
 - A peer that closes between two frames is the normal end of a connection:
   ``read_frame`` returns ``None``.
 
@@ -39,7 +39,7 @@ import time
 from source.domain.node_replies import MAX_FRAME_BYTES
 
 HEADER = struct.Struct("!I")  # 4 bytes, unsigned, big-endian (network order)
-IDLE_TIMEOUT_S = 30.0  # no traffic for this long closes a connection
+IDLE_TIMEOUT_S = 30.0  # idle this long (and no call running): the server closes
 BODY_TIMEOUT_S = 5.0  # once the header is in, the content arrives within this
 WAIT_STEP_S = 3600.0  # how "no limit" waits, without blocking mode
 
@@ -64,6 +64,15 @@ class ConnectionClosed(FrameError):
 
 class FrameTimeout(FrameError):
     """A frame did not start, or did not finish, in time."""
+
+
+class FrameIdle(FrameTimeout):
+    """No frame started in time: not one byte of it was read.
+
+    The only timeout after which the connection is still in step, so a
+    reader may decide to wait again (``rpc.py`` does while a call of that
+    connection is still running).
+    """
 
 
 def encode_frame(payload: bytes) -> bytes:
@@ -121,12 +130,17 @@ def read_frame(
     Raises:
         FrameRejected: length 0 or above the maximum (content not read).
         ConnectionClosed: the peer closed or reset in the middle of a frame.
-        FrameTimeout: the header or the content did not arrive in time.
+        FrameIdle: no frame started within ``idle_timeout`` (nothing read).
+        FrameTimeout: the rest of the header, or the content, did not arrive
+            in time (the connection is out of step).
     """
     previous = sock.gettimeout()
     try:
         idle_deadline = _deadline(idle_timeout)
-        first = _receive(sock, HEADER.size, idle_deadline, "header")
+        try:
+            first = _receive(sock, HEADER.size, idle_deadline, "header")
+        except FrameTimeout as exc:
+            raise FrameIdle("no frame header started in time") from exc
         if not first:
             return None  # closed between two frames: the normal end
         header = first + _read_exactly(

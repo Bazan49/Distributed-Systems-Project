@@ -45,7 +45,7 @@ import ray
 from source.adapters.system.ray.remote_client import RemoteClient
 from source.application.use_cases.client_app import EntryKind, Profile
 from source.composition.client import ClientSettings, KdfStrength
-from source.composition.launcher import RunningCluster, launch, parse_config
+from source.composition.ray_launcher import RunningCluster, launch, parse_config
 from source.composition.ray_network import start_ray_client
 from source.domain.contacts import ContactState
 from source.domain.identifiers import UserId

@@ -149,8 +149,14 @@ class MailboxService:
         return removed
 
     def purge_expired(self) -> int:
-        """Physically remove every expired envelope; return how many."""
-        return self._store.purge_expired(self._clock.now_ms())
+        """Physically remove every expired envelope; return how many.
+
+        Also forgets the nonces whose requests can no longer pass the
+        freshness check: they only take space.
+        """
+        now = self._clock.now_ms()
+        self._store.forget_nonces(now)
+        return self._store.purge_expired(now)
 
     def _authorize(self, request: MailboxRequest, action: MailboxAction) -> None:
         """Let the request through, or log and raise why it is refused."""
@@ -174,8 +180,7 @@ class MailboxService:
             request.public_key, request.signing_bytes(), request.signature
         ):
             return AccessDenial.INVALID_SIGNATURE
-        if not self._replays.check_and_remember(
-            request.nonce, request.issued_at_ms, now
-        ):
+        forget_after = self._replays.forget_after_ms(request.issued_at_ms)
+        if not self._store.remember_nonce(request.nonce, forget_after):
             return AccessDenial.REPLAYED
         return None

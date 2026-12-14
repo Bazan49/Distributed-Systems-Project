@@ -223,6 +223,22 @@ def test_a_refused_request_does_not_burn_its_nonce(
     assert box.service.collect(genuine) == []
 
 
+def test_purge_forgets_only_the_nonces_of_stale_requests(clock: ManualClock) -> None:
+    store = InMemoryMailboxStore()
+    box = Mailbox(clock, store=store)
+    request = collect_request(BOB, clock.now_ms())
+    box.service.collect(request)
+    clock.advance(DEFAULT_MAX_SKEW_MS)
+    box.service.purge_expired()  # the request is still fresh: keep its nonce
+    with denied(AccessDenial.REPLAYED):
+        box.service.collect(request)
+    clock.advance(1)
+    box.service.purge_expired()  # now it is stale: its nonce is forgotten ...
+    assert store.forget_nonces(clock.now_ms()) == 0
+    with denied(AccessDenial.STALE):  # ... and the request is refused anyway
+        box.service.collect(request)
+
+
 def test_policy_skew_is_used(clock: ManualClock) -> None:
     box = Mailbox(clock, MailboxPolicy(max_skew_ms=10))
     with denied(AccessDenial.STALE):

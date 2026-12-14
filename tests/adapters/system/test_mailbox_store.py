@@ -38,6 +38,17 @@ def test_envelopes_survive_a_restart(tmp_path: Path) -> None:
     second.close()
 
 
+def test_nonces_survive_a_restart_until_they_are_forgotten(tmp_path: Path) -> None:
+    path = tmp_path / "node.db"
+    first = SQLiteMailboxStore(path)
+    assert first.remember_nonce("a" * 32, NOW + 100)
+    first.close()
+    second = SQLiteMailboxStore(path)
+    assert not second.remember_nonce("a" * 32, NOW + 100)  # still a replay
+    assert second.forget_nonces(NOW + 101) == 1
+    second.close()
+
+
 def test_the_database_uses_wal_and_integer_milliseconds(tmp_path: Path) -> None:
     path = tmp_path / "node.db"
     store = SQLiteMailboxStore(path)

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from source.adapters.system.ray.ray_client import device_actor_name
-from source.composition.launcher import (
+from source.composition.ray_launcher import (
     DEFAULT_CLIENT_FACTORY,
     DEFAULT_CONFIG,
     DEFAULT_NAMESPACE,
@@ -209,13 +209,13 @@ def test_nodes_with_addresses_are_checked_by_the_domain_rules(
 
 
 def test_resolve_factory_finds_a_function_or_explains_why_not() -> None:
-    assert resolve_factory("source.composition.launcher:start_ray_device") is (
+    assert resolve_factory("source.composition.ray_launcher:start_ray_device") is (
         start_ray_device
     )
     with pytest.raises(LaunchError, match="cannot import the client factory"):
         resolve_factory("source.adapters.system.no_such_module:start")
     with pytest.raises(LaunchError, match="not a function"):
-        resolve_factory("source.composition.launcher:DEFAULT_NAMESPACE")
+        resolve_factory("source.composition.ray_launcher:DEFAULT_NAMESPACE")
 
 
 def test_client_actors_have_the_name_of_the_real_client_actor() -> None:

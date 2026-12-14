@@ -28,7 +28,7 @@ from source.adapters.system.ray.ray_gateway import RayNodeGateway
 from source.adapters.system.ray.ray_node import registered_nodes
 from source.adapters.system.ray.ray_peer_transport import inbox_name
 from source.adapters.system.service_node import MAILBOX_DB
-from source.composition.launcher import (
+from source.composition.ray_launcher import (
     DEFAULT_CLIENT_FACTORY,
     LaunchConfig,
     LaunchError,
@@ -321,7 +321,7 @@ def test_one_command_starts_3_nodes_and_2_clients_and_stops_them(
     )
     env = {k: v for k, v in os.environ.items() if k != "RAY_ADDRESS"}
     proc = subprocess.Popen(  # noqa: S603 - our own interpreter and module
-        [sys.executable, "-m", "source.composition.launcher", str(config_file)],
+        [sys.executable, "-m", "source.composition.ray_launcher", str(config_file)],
         cwd=REPO,
         env=env,
         stdout=subprocess.PIPE,
