@@ -5,6 +5,8 @@ shows the answers. It only knows the client through ``ClientApi``, so the
 same screens work with:
 
 * a ``ClientHost`` in this process (the tests, with in-memory adapters);
+* a device's client in another process, through ``TcpRemoteClient`` and its
+  control port (``source/adapters/system/net/tcp_remote_client.py``);
 * the client actor of a Ray cluster, through ``RemoteClient`` (real use,
   started by ``python -m source.composition.cli``).
 

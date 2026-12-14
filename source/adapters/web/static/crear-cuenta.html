@@ -130,8 +130,9 @@
         fieldError('alias', 'El alias debe tener entre 1 y 64 caracteres.');
         ok = false;
       }
-      if (password.length < 8) {
-        fieldError('password', 'La contraseña debe tener al menos 8 caracteres.');
+      const passwordLength = [...password].length;
+      if (passwordLength < 8 || passwordLength > 1024) {
+        fieldError('password', 'La contraseña debe tener entre 8 y 1024 caracteres.');
         ok = false;
       }
       if (confirm !== password) {

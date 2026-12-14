@@ -8,9 +8,10 @@ A client needs two kinds of things:
   way to reach other clients directly (``peers_for``). That is a ``Network``.
 
 ``Network`` is the extension point between deployments. ``RayNetwork``
-(``source/composition/ray_network.py``) implements it over a Ray cluster;
-another deployment only has to provide the same two members, and nothing
-else changes: not ``ClientApp``, not the interface.
+(``ray_network.py``) implements it over a Ray cluster and ``TcpNetwork``
+(``tcp_network.py``) over our own RPC; another deployment only has to provide
+the same two members, and nothing else changes: not ``ClientApp``, not the
+interface.
 
 This package is the only place allowed to know every layer.
 """

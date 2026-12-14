@@ -1,7 +1,6 @@
 """Read ``config/cluster.json`` for the processes of phase 2 (without Ray).
 
-The file is shared with the launcher. What a node (and later a device)
-needs from it:
+The file is shared with the launcher. What a node and a device need from it:
 
 ==============  =========  ===================================================
 Key             Required   Meaning
@@ -11,7 +10,8 @@ Key             Required   Meaning
 ``seeds``       yes        Nodes a new client asks for the list.
 ``data_dir``    no         Folder of the data, relative to the file
                            (default ``data``). Each node keeps its databases
-                           in ``<data_dir>/nodes/<node-id>/``.
+                           in ``<data_dir>/nodes/<node-id>/``, and each device
+                           its own in ``<data_dir>/devices/``.
 ``log_dir``     no         Folder of the logs, relative to the file (default:
                            ``P08_LOG_DIR``, else ``logs``).
 ==============  =========  ===================================================
@@ -47,11 +47,20 @@ class ClusterConfig:
     log_dir: Path | None = None  # absolute; None: P08_LOG_DIR, else ./logs
 
     def node_dir(self) -> Path:
-        """Parent folder of every node's own folder (the same as the launcher's)."""
+        """Parent folder of every node's own folder."""
         return self.data_dir / "nodes"
+
+    def devices_dir(self) -> Path:
+        """Folder of every device's files."""
+        return self.data_dir / "devices"
 
 
 def _folder(raw: dict[str, Any], key: str, base_dir: Path) -> Path | None:
+    """The folder under ``key``, relative to ``base_dir``; None if it is not set.
+
+    Raises:
+        ConfigError: the value is not a non-empty string.
+    """
     if key not in raw:
         return None
     value = raw[key]

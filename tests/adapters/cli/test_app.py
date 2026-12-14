@@ -14,7 +14,7 @@ import pytest
 
 from source.adapters.cli.app import Cli
 from source.adapters.cli.client_api import ClientApi, ClientUnavailableError
-from source.adapters.system.ray.ray_client import ClientHost
+from source.adapters.system.client_host import ClientHost
 from source.application.ports.errors import StoreError
 from source.domain.contacts import ContactState
 from tests.adapters.cli.support import (
@@ -59,7 +59,7 @@ def test_creating_an_account_shows_the_profile_and_the_link(world: World) -> Non
 @pytest.mark.parametrize(
     ("alias", "password", "message"),
     [
-        ("Alice", "corta", "al menos 8 caracteres"),
+        ("Alice", "corta", "entre 8 y 1024 caracteres"),
         ("A" * 65, PASSWORD, "El alias no es válido"),
     ],
 )

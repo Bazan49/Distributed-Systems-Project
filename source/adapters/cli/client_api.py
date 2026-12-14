@@ -1,8 +1,10 @@
 """What the interface needs from a client: the operations a user can do.
 
-It is the public API of the client actor (``ClientHost``), so a ``ClientHost``
-in the same process satisfies it as it is, and ``RemoteClient`` satisfies it
-by calling the actor of a Ray cluster.
+It is the public API of a device's client (``ClientHost``), so a
+``ClientHost`` in the same process satisfies it as it is. In another
+process, it is reached through a stub: ``TcpRemoteClient`` calls the
+device's control port, and ``RemoteClient`` calls the actor of a Ray
+cluster.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ __all__ = ["ClientApi", "ClientUnavailableError"]
 
 
 class ClientUnavailableError(Exception):
-    """The client does not answer any more (its process stopped)."""
+    """The client does not answer (its process stopped, or it is unreachable)."""
 
 
 @runtime_checkable
