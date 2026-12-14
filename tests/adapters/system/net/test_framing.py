@@ -18,6 +18,7 @@ from source.adapters.system.net.framing import (
     IDLE_TIMEOUT_S,
     ConnectionClosed,
     FrameError,
+    FrameIdle,
     FrameRejected,
     FrameTimeout,
     encode_frame,
@@ -93,7 +94,7 @@ def test_a_frame_carries_bytes_only() -> None:
 
 def test_the_frame_errors_are_one_family() -> None:
     """The caller closes the connection on any of them."""
-    for error in (FrameRejected, ConnectionClosed, FrameTimeout):
+    for error in (FrameRejected, ConnectionClosed, FrameTimeout, FrameIdle):
         assert issubclass(error, FrameError)
 
 
@@ -278,7 +279,7 @@ def test_nothing_arrives_within_the_idle_time(
 ) -> None:
     _, receiver = pair
     start = time.monotonic()
-    with pytest.raises(FrameTimeout, match="header"):
+    with pytest.raises(FrameIdle, match="header"):  # nothing read: still in step
         read_frame(receiver, idle_timeout=0.1)
     assert 0.09 <= time.monotonic() - start < 1
 
@@ -289,8 +290,9 @@ def test_a_header_that_stops_half_way(
     """The idle time covers the whole header, not each byte of it."""
     sender, receiver = pair
     send_later(sender, header(5)[:2], pause=0.05)
-    with pytest.raises(FrameTimeout, match="header"):
+    with pytest.raises(FrameTimeout, match="header") as error:
         read_frame(receiver, idle_timeout=0.2)
+    assert not isinstance(error.value, FrameIdle)  # half read: out of step
 
 
 def test_content_that_does_not_arrive_in_time(
