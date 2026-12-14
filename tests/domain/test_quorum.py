@@ -16,9 +16,10 @@ from source.domain.records import NodeReply
 from tests.contracts.mailbox_store_contract import make_envelope
 from tests.support.builders import ALICE, BASE_TIME_MS, BOB, signed_record
 
-NODES = [NodeId(f"node-{i}") for i in range(1, 6)]
+# More nodes than the 5 replicas, so a dead node has a replacement.
+NODES = [NodeId(f"node-{i}") for i in range(1, 8)]
 USER = BOB.user_id
-RANKED = rank_nodes(USER, NODES)  # BOB's preference order over the 5 nodes
+RANKED = rank_nodes(USER, NODES)  # BOB's preference order over the 7 nodes
 
 
 def ok(node: NodeId, value: object = None) -> NodeReply[object]:
@@ -30,14 +31,14 @@ def failed(node: NodeId) -> NodeReply[object]:
 
 
 # ---------------- which nodes ----------------
-def test_write_targets_are_the_users_three_best_nodes() -> None:
-    assert write_targets(USER, NODES, NODES) == RANKED[:3]
+def test_write_targets_are_the_users_five_best_nodes() -> None:
+    assert write_targets(USER, NODES, NODES) == RANKED[:5]
 
 
 def test_a_dead_node_is_replaced_by_the_next_one_in_the_ranking() -> None:
     dead = RANKED[0]
     active = [n for n in NODES if n != dead]
-    assert write_targets(USER, NODES, active) == RANKED[1:4]
+    assert write_targets(USER, NODES, active) == RANKED[1:6]
 
 
 def test_with_few_active_nodes_there_are_fewer_targets() -> None:
@@ -50,15 +51,15 @@ def test_targets_do_not_depend_on_the_order_of_the_lists() -> None:
 
 
 def test_read_targets_without_dead_nodes_are_the_write_targets() -> None:
-    assert read_targets(USER, NODES, NODES) == RANKED[:3]
+    assert read_targets(USER, NODES, NODES) == RANKED[:5]
 
 
 def test_read_targets_include_the_replacement_of_a_dead_node() -> None:
     # This client thinks RANKED[0] is dead, so it would have written to
-    # RANKED[1:4]. Another sender (who saw it alive) wrote to RANKED[0:3].
+    # RANKED[1:6]. Another sender (who saw it alive) wrote to RANKED[0:5].
     # The reader must cover both, minus the node it believes dead.
     active = [n for n in NODES if n != RANKED[0]]
-    assert read_targets(USER, NODES, active) == RANKED[1:4]
+    assert read_targets(USER, NODES, active) == RANKED[1:6]
 
 
 def test_read_targets_never_include_dead_nodes() -> None:

@@ -25,8 +25,8 @@ node_sets = st.sets(st.integers(1, 12), min_size=1, max_size=12).map(
 
 
 # ---------------- basic behaviour ----------------
-def test_returns_three_nodes_by_default() -> None:
-    assert len(preferred_nodes(ALICE, nodes_named(5))) == REPLICAS == 3
+def test_returns_five_nodes_by_default() -> None:
+    assert len(preferred_nodes(ALICE, nodes_named(8))) == REPLICAS == 5
 
 
 def test_returns_distinct_nodes_taken_from_the_input() -> None:
@@ -71,11 +71,12 @@ def test_golden_values_never_change() -> None:
         "alice": ["node-3", "node-1", "node-5"],
         "bob": ["node-3", "node-2", "node-1"],
     }
-    assert [n.value for n in preferred_nodes(ALICE, nodes_named(5))] == expected[
-        "alice"
-    ]
+    alice = preferred_nodes(ALICE, nodes_named(5), count=3)
+    assert [n.value for n in alice] == expected["alice"]
     bob = UserId.from_public_key(b"bob")
-    assert [n.value for n in preferred_nodes(bob, nodes_named(5))] == expected["bob"]
+    assert [n.value for n in preferred_nodes(bob, nodes_named(5), count=3)] == (
+        expected["bob"]
+    )
 
 
 @given(user=users, nodes=node_sets, seed=st.integers())
@@ -123,7 +124,7 @@ def test_adding_a_node_never_reshuffles_the_others(
 
 
 def test_when_a_node_disappears_only_the_users_who_had_it_change() -> None:
-    nodes = nodes_named(5)
+    nodes = nodes_named(8)  # more nodes than replicas (D4)
     dead = nodes[2]
     survivors = [n for n in nodes if n != dead]
     all_users = [UserId.from_public_key(f"user-{i}".encode()) for i in range(1000)]
@@ -141,13 +142,13 @@ def test_when_a_node_disappears_only_the_users_who_had_it_change() -> None:
 
 # ---------------- fairness ----------------
 def test_load_is_spread_evenly_across_nodes() -> None:
-    nodes = nodes_named(5)
+    nodes = nodes_named(8)
     totals = dict.fromkeys(nodes, 0)
     for i in range(2000):
         for node in preferred_nodes(
             UserId.from_public_key(f"user-{i}".encode()), nodes
         ):
             totals[node] += 1
-    # each user sits on 3 of 5 nodes, so each node should hold about 60% of users
+    # each user sits on 5 of 8 nodes, so each node should hold about 62.5% of them
     for node, count in totals.items():
-        assert 0.52 * 2000 <= count <= 0.68 * 2000, f"{node} holds {count / 2000:.0%}"
+        assert 0.56 * 2000 <= count <= 0.69 * 2000, f"{node} holds {count / 2000:.0%}"

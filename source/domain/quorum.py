@@ -7,8 +7,9 @@ answers here.
 The rules (from the design):
 
 * WRITE (deposit an envelope, publish a record): send to the user's
-  ``REPLICAS`` (3) nodes and call it accepted when ``write_quorum`` (2) of
-  them confirm. A node known to be DEAD is skipped and the next node of the
+  ``REPLICAS`` (5) nodes and call it accepted when ``write_quorum`` (3) of
+  them confirm. With two nodes down three remain, so a write
+  is still accepted; with three down it is not. A node known to be DEAD is skipped and the next node of the
   user's ranking takes its place, so a dead node does not cost a copy.
 * READ (collect, resolve): ask every live node that may hold the data and
   merge. Two clients can see a different set of dead nodes, so a writer may
@@ -28,7 +29,7 @@ from source.domain.node_id import NodeId
 from source.domain.placement import REPLICAS, preferred_nodes, rank_nodes
 from source.domain.records import DirectoryRecord, NodeReply
 
-DEFAULT_WRITE_QUORUM = 2
+DEFAULT_WRITE_QUORUM = 3
 
 
 def write_targets(

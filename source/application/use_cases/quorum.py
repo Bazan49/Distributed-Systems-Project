@@ -1,6 +1,6 @@
 """Quorum client: how the client talks to the replicated mailboxes and directory.
 
-* ``deposit``: put an envelope in the receiver's 3 nodes; accepted with 2.
+* ``deposit``: put an envelope in the receiver's 5 nodes; accepted with 3.
 * ``deposit_outgoing``: the same for a message of the send queue. It is marked
   ACCEPTED only if the quorum was reached; otherwise it stays QUEUED.
 * ``collect`` / ``acknowledge``: ask every live node that may hold the

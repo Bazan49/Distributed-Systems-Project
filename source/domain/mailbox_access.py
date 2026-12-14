@@ -20,7 +20,7 @@ Design:
   seen inside that window (``ReplayGuard``). A retry is a NEW request with a
   new nonce, never a resend.
 * The request is not bound to one node: the client sends the same request to
-  its 3 nodes. Replaying it to another node within the window only repeats
+  all its nodes. Replaying it to another node within the window only repeats
   what the receiver already asked for (deleting the same ids, or reading
   envelopes that were already on the wire). Accepted and documented.
 """

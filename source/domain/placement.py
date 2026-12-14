@@ -1,7 +1,7 @@
 """Placement by affinity: which service nodes hold a user's data.
 
-Every user's mailbox and directory record live on ``REPLICAS`` nodes (3 by
-default). This module answers, for a user and the list of known nodes: which
+Every user's mailbox and directory record live on ``REPLICAS`` nodes (5 by
+default, in the cluster of 5 nodes every node holds everyone). This module answers, for a user and the list of known nodes: which
 nodes are those, in order of preference (the first one is the "primary").
 
 Algorithm: rendezvous hashing (also called highest-random-weight). Each
@@ -25,7 +25,7 @@ from collections.abc import Collection
 from source.domain.identifiers import UserId
 from source.domain.node_id import NodeId
 
-REPLICAS = 3
+REPLICAS = 5
 
 # Domain separation: a placement score can never be confused with another hash
 # of the same two values made for a different purpose. The trailing NUL byte

@@ -17,7 +17,7 @@ from enum import Enum
 
 class OutgoingStatus(str, Enum):
     QUEUED = "queued"  # stored in local queue; no delivery guarantee yet
-    ACCEPTED = "accepted"  # durable: 2 of 3 mailboxes persisted it to disk
+    ACCEPTED = "accepted"  # durable: a write quorum of mailboxes has it on disk
     DELIVERED = "delivered"  # receiver stored it in history and acknowledged
     EXPIRED = "expired"  # stopped trying (deadline or retries exhausted)
 

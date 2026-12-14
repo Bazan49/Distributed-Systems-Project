@@ -44,6 +44,7 @@ from source.domain.node_replies import (
     NodeError,
     encode_result,
 )
+from source.domain.outgoing_status import OutgoingStatus
 from tests.contracts.mailbox_store_contract import make_envelope
 from tests.contracts.node_gateway_contract import (
     GatewayHarness,
@@ -82,12 +83,13 @@ def cluster_of(ports: dict[NodeId, int], seeds: int = 1) -> ClusterMap:
 
 
 class TcpHarness:
-    """Three real nodes on free ports, plus the ability to stop and restart them."""
+    """Real nodes (3 by default) on free ports, that can be stopped and restarted."""
 
-    def __init__(self, data_dir: Path) -> None:
-        self.nodes = [NodeId(f"node-{i}") for i in (1, 2, 3)]
+    def __init__(self, data_dir: Path, count: int = 3) -> None:
+        self.nodes = [NodeId(f"node-{i}") for i in range(1, count + 1)]
         self.clock: ClockPort = SystemClock()
-        self.cluster = cluster_of(dict(zip(self.nodes, free_ports(3), strict=True)))
+        ports = free_ports(count)
+        self.cluster = cluster_of(dict(zip(self.nodes, ports, strict=True)))
         self._data_dir = data_dir
         self.servers = {node: self._start(node) for node in self.nodes}
         self.gateway: NodeGatewayPort = TcpNodeGateway(self.cluster)
@@ -173,17 +175,24 @@ def test_the_list_is_the_static_one_even_with_nodes_down(
     assert tcp_harness.gateway.list_nodes() == tcp_harness.nodes  # D3
 
 
-def test_the_quorum_client_accepts_with_one_node_down_and_not_with_two(
-    tcp_harness: TcpHarness,
+def test_with_five_real_nodes_two_down_accept_and_three_down_do_not(
+    tmp_path: Path,
 ) -> None:
-    clock = SystemClock()
-    client = QuorumClient(
-        tcp_harness.gateway, MembershipService(clock), FakeCrypto(), clock
-    )
-    tcp_harness.set_down(tcp_harness.nodes[0])
-    assert client.deposit(make_outgoing().envelope).accepted
-    tcp_harness.set_down(tcp_harness.nodes[1])
-    assert not client.deposit(make_outgoing().envelope).accepted
+    """The plan's "done when" for task 2.1 (D5: 5 replicas, accepted with 3)."""
+    harness = TcpHarness(tmp_path, count=5)
+    try:
+        clock = SystemClock()
+        client = QuorumClient(
+            harness.gateway, MembershipService(clock), FakeCrypto(), clock
+        )
+        for node in harness.nodes[:2]:
+            harness.set_down(node)
+        assert client.deposit(make_outgoing().envelope).accepted
+        harness.set_down(harness.nodes[2])
+        queued = client.deposit_outgoing(make_outgoing())
+        assert queued.status is OutgoingStatus.QUEUED  # stays in the send queue
+    finally:
+        harness.close()
 
 
 def test_bad_timeouts_are_a_bug_of_the_caller(tcp_harness: TcpHarness) -> None:

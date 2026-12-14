@@ -27,6 +27,7 @@ from source.adapters.system.ray.ray_node import actor_name, start_service_node
 from source.application.ports import ClockPort, NodeGatewayPort
 from source.application.use_cases.membership import MembershipService
 from source.application.use_cases.quorum import QuorumClient
+from source.composition.ray_network import RAY_QUORUM
 from source.domain.node_id import NodeId
 from source.domain.records import NodeReply
 from tests.contracts.mailbox_store_contract import make_envelope
@@ -276,7 +277,7 @@ def test_the_quorum_client_accepts_with_one_node_down_and_not_with_two(
 ) -> None:
     clock = SystemClock()
     client = QuorumClient(
-        ray_harness.gateway, MembershipService(clock), FakeCrypto(), clock
+        ray_harness.gateway, MembershipService(clock), FakeCrypto(), clock, RAY_QUORUM
     )
     ray_harness.set_down(ray_harness.nodes[0])
     assert client.deposit(make_outgoing().envelope).accepted

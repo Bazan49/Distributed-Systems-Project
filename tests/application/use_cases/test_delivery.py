@@ -677,7 +677,7 @@ def test_end_to_end_direct_and_mailbox_paths() -> None:
 
 # ---------------- integration with the real node side ----------------
 
-NODES = [NodeId(f"node-{i}") for i in (1, 2, 3)]
+NODES = [NodeId(f"node-{i}") for i in range(1, 6)]  # 5 replicas, W = 3 (D5)
 
 
 class LiveSystem:
@@ -843,8 +843,9 @@ def test_live_an_expired_presence_means_the_mailbox(live: LiveSystem) -> None:
     assert live.bob_pending_in_mailbox() == 1
 
 
-def test_live_one_mailbox_node_down_is_tolerated(live: LiveSystem) -> None:
-    live.gateway.set_down(rank_nodes(BOB.user_id, NODES)[0])
+def test_live_two_mailbox_nodes_down_are_tolerated(live: LiveSystem) -> None:
+    for node in rank_nodes(BOB.user_id, NODES)[:2]:
+        live.gateway.set_down(node)
     live.send("hola")
 
     assert outcomes(live.delivery.deliver_due()) == [MAILBOX]
@@ -853,10 +854,10 @@ def test_live_one_mailbox_node_down_is_tolerated(live: LiveSystem) -> None:
     assert live.bob_history() == ["hola"]
 
 
-def test_live_two_mailbox_nodes_down_retry_until_they_return(
+def test_live_three_mailbox_nodes_down_retry_until_they_return(
     live: LiveSystem,
 ) -> None:
-    for node in rank_nodes(BOB.user_id, NODES)[:2]:
+    for node in rank_nodes(BOB.user_id, NODES)[:3]:
         live.gateway.set_down(node)
     message = live.send("hola")
 
