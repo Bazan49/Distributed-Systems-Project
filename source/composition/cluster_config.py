@@ -16,10 +16,11 @@ Key             Required   Meaning
                            ``P08_LOG_DIR``, else ``logs``).
 ==============  =========  ===================================================
 
-Other keys (``namespace``, ``clients``...) belong to the launcher and are not
-read here. ``version``, ``nodes`` and ``seeds`` are checked by the domain's
-``parse_cluster_map``: the same rules a client applies to the list a seed
-sends.
+``clients`` (the devices to start) is read by the launcher
+(``launcher.py``). Other keys (``namespace``, ``ray_address``...) belong to
+the Ray launcher and are not read here. ``version``, ``nodes`` and ``seeds``
+are checked by the domain's ``parse_cluster_map``: the same rules a client
+applies to the list a seed sends.
 """
 
 from __future__ import annotations
@@ -89,6 +90,21 @@ def parse_cluster_config(raw: Any, base_dir: Path) -> ClusterConfig:
     return ClusterConfig(cluster, data_dir, _folder(raw, "log_dir", base_dir))
 
 
+def read_config_file(path: str | Path) -> Any:
+    """The decoded JSON of a configuration file, not validated yet.
+
+    Raises:
+        ConfigError: the file cannot be read or is not JSON.
+    """
+    path = Path(path)
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ConfigError(f"cannot read {path}: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"{path} is not valid JSON: {exc}") from exc
+
+
 def load_cluster_config(path: str | Path = DEFAULT_CONFIG) -> ClusterConfig:
     """Read and validate a configuration file.
 
@@ -96,10 +112,4 @@ def load_cluster_config(path: str | Path = DEFAULT_CONFIG) -> ClusterConfig:
         ConfigError: the file cannot be read, is not JSON, or is not valid.
     """
     path = Path(path)
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except OSError as exc:
-        raise ConfigError(f"cannot read {path}: {exc}") from exc
-    except json.JSONDecodeError as exc:
-        raise ConfigError(f"{path} is not valid JSON: {exc}") from exc
-    return parse_cluster_config(raw, path.resolve().parent)
+    return parse_cluster_config(read_config_file(path), path.resolve().parent)

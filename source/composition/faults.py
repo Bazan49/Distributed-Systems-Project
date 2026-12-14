@@ -39,7 +39,7 @@ import ray
 from ray.exceptions import RayActorError
 
 from source.adapters.system.ray.ray_node import actor_name
-from source.composition.launcher import (
+from source.composition.ray_launcher import (
     RunningCluster,
     client_actor_name,
     start_client,

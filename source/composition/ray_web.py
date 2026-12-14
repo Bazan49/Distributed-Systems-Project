@@ -2,7 +2,7 @@
 
 Like ``source.composition.ray_cli``, but the interface is a local web page::
 
-    python -m source.composition.launcher                          # terminal 1
+    python -m source.composition.ray_launcher                          # terminal 1
     python -m source.composition.ray_web --device alice --port 8001  # terminal 2
     # then open http://127.0.0.1:8001
 
@@ -63,7 +63,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - needs 
     except ConnectionError:
         print(
             "No encuentro el clúster de Ray. Arranca antes el sistema:\n"
-            "  python -m source.composition.launcher",
+            "  python -m source.composition.ray_launcher",
             file=sys.stderr,
         )
         return 2

@@ -14,6 +14,7 @@ momento en que ocurre cada evento:
 | Nodo de servicio | `logs/node-<n>.jsonl` |
 | Dispositivo de un usuario | `logs/client-<dispositivo>.jsonl` |
 | Interfaz de un usuario | `logs/cli-<dispositivo>.jsonl` |
+| Lanzador de la Fase 2 (`launcher.py`) | `logs/launcher.jsonl` |
 
 Las ejecuciones se añaden al final del archivo, y cada una lleva su propio
 identificador (`run`). Los experimentos guardan sus registros aparte, en
@@ -124,6 +125,10 @@ como `[redacted]`.
 | `node.call_timeout` | WARNING | Fase 2: un nodo no respondió a tiempo a una llamada por TCP (`method`, `timeout_ms`) |
 | `node.listening` / `node.stopped` | INFO | Fase 2: un nodo empieza a atender en su dirección (`address`), o se detiene |
 | `node.start_failed` | ERROR | Fase 2: un nodo no pudo arrancar (puerto ocupado, base de datos que no abre…) |
+| `launcher.ready` / `launcher.stopped` | INFO | Fase 2: el lanzador tiene todos los procesos listos (`nodes`, `devices`), o los ha detenido todos |
+| `launcher.start_failed` | ERROR | Fase 2: un proceso no arrancó; el lanzador detuvo los que ya había arrancado (`error`) |
+| `launcher.process_exited` | WARNING | Fase 2: un proceso del lanzador terminó sin que nadie lo detuviera (`process`, `code`) |
+| `launcher.killed` | WARNING | Fase 2: un proceso no se detuvo con SIGTERM a tiempo y se mató con SIGKILL (`process`) |
 | `rpc.bad_frame` | WARNING | Un servidor recibe una trama vacía o demasiado grande (`length`) y cierra la conexión |
 | `rpc.method_failed` | ERROR | Un método falló en el servidor; el cliente solo recibe `node_error`/`internal` |
 | `rpc.expired` | DEBUG | Una petición caducó en la cola del servidor: ni se ejecuta ni se responde |

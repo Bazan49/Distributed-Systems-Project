@@ -9,8 +9,8 @@ import pytest
 
 from source.adapters.system.sqlite.sqlite_local_store import SqliteLocalStore
 from source.composition.client import ClientSettings, KdfStrength, make_store
-from source.composition.launcher import DEFAULT_CONFIG, load_config
 from source.composition.ray_cli import DEFAULT_RAY_ADDRESS, parse_args
+from source.composition.ray_launcher import DEFAULT_CONFIG, load_config
 from source.domain.node_id import NodeId
 
 REPOSITORY = Path(__file__).parents[2]

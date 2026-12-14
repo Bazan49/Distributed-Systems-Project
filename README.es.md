@@ -42,7 +42,7 @@ la carpeta del proyecto y con el entorno virtual activado.
 **1. Arrancar los nodos de servicio** (terminal 1):
 
 ```bash
-python -m source.composition.launcher
+python -m source.composition.ray_launcher
 ```
 
 Espera a que aparezca `READY` y déjalo funcionando. Arranca Ray en esta máquina
@@ -51,8 +51,8 @@ y los 5 nodos descritos en [config/cluster.json](config/cluster.json).
 **2. Abrir una interfaz por usuario** (terminales 2, 3…):
 
 ```bash
-python -m source.composition.cli --device alice
-python -m source.composition.cli --device bob      # en otra terminal
+python -m source.composition.ray_cli --device alice
+python -m source.composition.ray_cli --device bob      # en otra terminal
 ```
 
 Sirve cualquier nombre (minúsculas, dígitos, `-` y `_`), y no hace falta
@@ -83,7 +83,7 @@ Para probar otros valores, cópialo a `config/cluster.local.json` (git lo
 ignora) y pásaselo a los dos: al lanzador como argumento y a la interfaz con
 `--config`.
 
-### Fase 2: un nodo sin Ray
+### Fase 2: sin Ray
 
 La Fase 2 sustituye Ray por un RPC propio sobre TCP. Un nodo de servicio ya
 puede ejecutarse como un proceso independiente:
@@ -96,8 +96,19 @@ Escucha en el puerto de su dirección en `config/cluster.json`, guarda sus
 bases de datos en `data/cluster/nodes/node-1/`, escribe `READY node-1
 <dirección>` y se detiene limpiamente con `Ctrl+C`. Opciones: `--config`
 (otra configuración) y `--bind` (la interfaz en la que escucha, por ejemplo
-`0.0.0.0` en Docker). Los clientes todavía no hablan con él: eso llega con
-el gateway TCP.
+`0.0.0.0` en Docker).
+
+Para arrancar todos los nodos de la configuración, y algunos dispositivos,
+como procesos locales:
+
+```bash
+python -m source.composition.launcher --device alice --device bob
+```
+
+Escribe la línea `READY` de cada proceso y después `READY nodes=5 devices=2`.
+`Ctrl+C` detiene primero los dispositivos y después los nodos. La interfaz de
+un dispositivo arrancado así se abre con
+`python -m source.composition.cli --device alice`.
 
 ## Interfaz web (Let'sTalk)
 
@@ -107,15 +118,15 @@ navegador. La interfaz web se llama **Let'sTalk**.
 **1. Arranca los nodos de servicio** como antes (terminal 1):
 
 ```bash
-python -m source.composition.launcher
+python -m source.composition.ray_launcher
 ```
 
 **2. Arranca la interfaz web de cada dispositivo**, una terminal y un puerto
 por dispositivo:
 
 ```bash
-python -m source.composition.web --device alice --port 8001
-python -m source.composition.web --device bob --port 8002     # en otra terminal
+python -m source.composition.ray_web --device alice --port 8001
+python -m source.composition.ray_web --device bob --port 8002     # en otra terminal
 ```
 
 **3. Ábrela en el navegador:** `http://127.0.0.1:8001` para Alice y
