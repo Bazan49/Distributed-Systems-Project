@@ -27,6 +27,7 @@ from source.application.use_cases.quorum import (
 )
 from source.domain.envelope import Envelope
 from source.domain.identifiers import UserId
+from source.domain.mailbox_access import MailboxRequest
 from source.domain.membership import NodeState
 from source.domain.node_id import NodeId
 from source.domain.outgoing_status import OutgoingStatus
@@ -294,7 +295,7 @@ def test_acknowledge_with_a_dead_node_returns_and_tells_membership_nothing(
 
 def test_a_node_that_refuses_a_request_stays_alive(cluster: Cluster) -> None:
     request = collect_request(BOB, cluster.clock.now_ms())
-    cluster.client.collect(request)
+    cluster.gateway.collect(FIVE, request, len(FIVE), 1_000)  # every node saw it
     cluster.clock.advance(50)
 
     replayed = cluster.client.collect(request)  # same nonce: every node refuses
@@ -441,11 +442,69 @@ def test_refresh_membership_revives_a_dead_node_that_came_back(
         {"timeout_ms": 0},
         {"replicas": 3, "write_quorum": 4},
         {"timeout_ms": 1.5},
+        {"read_quorum": 0},
+        {"read_quorum": 1.5},
+        {"read_quorum": 6},  # more than the 5 replicas
+        {"write_quorum": 2, "read_quorum": 3},  # 2 + 3 = 5: may miss a write
     ],
 )
 def test_invalid_policies_are_rejected(kwargs: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         QuorumPolicy(**kwargs)
+
+
+# ================= reads end with the read quorum (task 2.2) =================
+class RecordingGateway(InMemoryNodeGateway):
+    """Remembers the ``required`` of every read."""
+
+    def __init__(self, nodes: list[NodeId], clock: ManualClock) -> None:
+        super().__init__(nodes, clock, FakeCrypto())
+        self.required: list[int] = []
+
+    def collect(
+        self,
+        nodes: Sequence[NodeId],
+        request: MailboxRequest,
+        required: int,
+        timeout_ms: int,
+    ) -> list[NodeReply[list[Envelope]]]:
+        self.required.append(required)
+        return super().collect(nodes, request, required, timeout_ms)
+
+    def resolve_record(
+        self,
+        nodes: Sequence[NodeId],
+        user_id: UserId,
+        required: int,
+        timeout_ms: int,
+    ) -> list[NodeReply[DirectoryRecord | None]]:
+        self.required.append(required)
+        return super().resolve_record(nodes, user_id, required, timeout_ms)
+
+
+def reads_with(policy: QuorumPolicy | None, dead: int = 0) -> list[int]:
+    """The ``required`` of a collect and a resolve, with ``dead`` nodes DEAD."""
+    cluster = Cluster(FIVE)
+    gateway = RecordingGateway(FIVE, cluster.clock)
+    cluster.gateway = gateway
+    cluster.client = QuorumClient(
+        gateway, cluster.membership, FakeCrypto(), cluster.clock, policy
+    )
+    for node in FIVE[:dead]:
+        cluster.declare_dead(node)
+    cluster.client.collect(collect_request(BOB, cluster.clock.now_ms()))
+    cluster.client.resolve(ALICE.user_id)
+    return gateway.required
+
+
+def test_reads_end_with_three_answers_or_with_every_live_node() -> None:
+    assert reads_with(None) == [3, 3]  # 5 asked, the first 3 answers are enough
+    assert reads_with(None, dead=3) == [2, 2]  # only 2 left: both are needed
+
+
+def test_without_a_read_quorum_reads_wait_for_every_node() -> None:
+    """``read_quorum=None``, as on Ray (phase 1)."""
+    assert reads_with(QuorumPolicy(read_quorum=None)) == [5, 5]
 
 
 # ======== logs: quorum.write / quorum.write_failed (docs/logging.md) ========

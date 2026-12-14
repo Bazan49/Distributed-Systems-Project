@@ -51,7 +51,13 @@ from tests.contracts.node_gateway_contract import (
     NodeGatewayContract,
     eventually,
 )
-from tests.support.builders import BOB, collect_request, make_outgoing
+from tests.support.builders import (
+    ALICE,
+    BOB,
+    collect_request,
+    make_outgoing,
+    signed_record,
+)
 from tests.support.logs import has_event
 
 TIMEOUT_MS = 2_000
@@ -191,6 +197,37 @@ def test_with_five_real_nodes_two_down_accept_and_three_down_do_not(
         harness.set_down(harness.nodes[2])
         queued = client.deposit_outgoing(make_outgoing())
         assert queued.status is OutgoingStatus.QUEUED  # stays in the send queue
+    finally:
+        harness.close()
+
+
+def test_a_node_that_never_answers_does_not_hold_up_a_read(tmp_path: Path) -> None:
+    """The plan's "done when" for task 2.2: reads end with 3 answers (D5)."""
+    harness = TcpHarness(tmp_path, count=5)
+    silent = harness.nodes[4]
+    harness.set_down(silent)
+    address = harness.cluster.address_of(silent)
+    try:
+        # It takes the connection and the request, and never answers.
+        with socket.create_server((address.host, address.port)):
+            clock = SystemClock()
+            client = QuorumClient(
+                harness.gateway, MembershipService(clock), FakeCrypto(), clock
+            )
+            message = make_outgoing()
+            assert client.deposit(message.envelope).accepted
+            record = signed_record(ALICE, clock.now_ms())
+            assert client.publish_record(record).accepted
+
+            started = time.monotonic()
+            collected = client.collect(collect_request(BOB, clock.now_ms()))
+            resolved = client.resolve(ALICE.user_id)
+            took = time.monotonic() - started
+
+            assert silent in collected.asked and silent not in collected.answered_by
+            assert list(collected.envelopes) == [message.envelope]
+            assert resolved == record
+            assert took < 1.0  # each read alone could wait 2 s for that node
     finally:
         harness.close()
 

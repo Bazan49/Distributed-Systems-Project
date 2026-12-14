@@ -3,11 +3,11 @@
 * ``deposit``: put an envelope in the receiver's 5 nodes; accepted with 3.
 * ``deposit_outgoing``: the same for a message of the send queue. It is marked
   ACCEPTED only if the quorum was reached; otherwise it stays QUEUED.
-* ``collect`` / ``acknowledge``: ask every live node that may hold the
-  receiver's mailbox, merge what they return, and later ask them all to
-  delete, without waiting for their answers.
-* ``publish_record`` / ``resolve``: the same quorum for directory records; on
-  read, the highest valid version wins.
+* ``collect``: ask every live node that may hold the receiver's mailbox and
+  merge what the first 3 that answer return (read quorum).
+* ``acknowledge``: ask them all to delete, without waiting for their answers.
+* ``publish_record`` / ``resolve``: the same quorums for directory records; on
+  read, the highest valid version among those answers wins.
 
 Which nodes and how answers combine is decided by ``source.domain.quorum``.
 This service adds the I/O: it calls the ``NodeGatewayPort`` and, with every
@@ -51,7 +51,9 @@ from source.domain.node_id import NodeId
 from source.domain.outgoing_status import OutgoingStatus, advance
 from source.domain.placement import REPLICAS
 from source.domain.quorum import (
+    DEFAULT_READ_QUORUM,
     DEFAULT_WRITE_QUORUM,
+    answers_needed,
     confirmations,
     latest_record,
     merge_envelopes,
@@ -82,8 +84,16 @@ class WriteOutcome(Enum):
 
 @dataclass(frozen=True)
 class QuorumPolicy:
+    """Replicas and quorums (decision D5: N = 5, W = 3, R = 3).
+
+    ``read_quorum`` must make ``write_quorum + read_quorum > replicas``: then
+    the nodes of any read include one that has every accepted write. ``None``
+    waits for every node asked (phase 1, on Ray).
+    """
+
     replicas: int = REPLICAS  # copies of each user's data
     write_quorum: int = DEFAULT_WRITE_QUORUM  # confirmations to accept a write
+    read_quorum: int | None = DEFAULT_READ_QUORUM  # answers that end a read
     timeout_ms: int = DEFAULT_TIMEOUT_MS  # per gateway call
 
     def __post_init__(self) -> None:
@@ -93,6 +103,16 @@ class QuorumPolicy:
                 raise ValueError(f"{name} must be a positive integer")
         if self.write_quorum > self.replicas:
             raise ValueError("write_quorum cannot be larger than replicas")
+        if self.read_quorum is not None:
+            if not is_int(self.read_quorum) or self.read_quorum < 1:
+                raise ValueError("read_quorum must be a positive integer or None")
+            if self.read_quorum > self.replicas:
+                raise ValueError("read_quorum cannot be larger than replicas")
+            if self.write_quorum + self.read_quorum <= self.replicas:
+                raise ValueError(
+                    "write_quorum + read_quorum must be larger than replicas, "
+                    "or a read could miss an accepted write"
+                )
 
 
 @dataclass(frozen=True)
@@ -181,21 +201,23 @@ class QuorumClient:
         return replace(message, status=status, attempts=message.attempts + 1)
 
     def collect(self, request: MailboxRequest) -> CollectResult:
-        """Fetch the receiver's pending envelopes from every live node and merge them.
+        """Fetch the receiver's pending envelopes and merge them (a quorum read).
 
         ``request`` is a COLLECT signed by the receiver; the same one goes to
-        every node. The result may contain envelopes the receiver already has
-        (a node that was down kept a copy): the receiver drops them by id.
+        every live node that may hold the mailbox, and the read ends as soon
+        as ``read_quorum`` of them answered: a node that does not answer does
+        not hold it up to the deadline. The result may contain envelopes the
+        receiver already has (a node that was down kept a copy): the receiver
+        drops them by id. Envelopes only a slow node returned come at the
+        next collect.
         """
         if request.action is not MailboxAction.COLLECT:
             raise ValueError("collect needs a COLLECT request")
         targets = self._read_targets(request.receiver)
         if not targets:
             return CollectResult(envelopes=(), answered_by=(), asked=())
-        # Every target is still required (wait for all). The read quorum, R,
-        # is a later step: the port already takes it.
         replies = self._gateway.collect(
-            targets, request, len(targets), self._policy.timeout_ms
+            targets, request, self._answers_needed(targets), self._policy.timeout_ms
         )
         self._observe(replies)
         return CollectResult(
@@ -236,6 +258,7 @@ class QuorumClient:
     def resolve(self, user_id: UserId) -> DirectoryRecord | None:
         """The newest valid record of ``user_id``, or None.
 
+        A quorum read: it ends as soon as ``read_quorum`` nodes answered.
         Nodes are not trusted: every record is checked again here (it belongs
         to ``user_id``, the key matches the id, the signature is valid, it has
         not expired). A forged record is ignored, so a lying node can at most
@@ -246,7 +269,7 @@ class QuorumClient:
         if not targets:
             return None
         replies = self._gateway.resolve_record(
-            targets, user_id, len(targets), self._policy.timeout_ms
+            targets, user_id, self._answers_needed(targets), self._policy.timeout_ms
         )
         self._observe(replies)
         now = self._clock.now_ms()
@@ -273,6 +296,9 @@ class QuorumClient:
     def _read_targets(self, user: UserId) -> list[NodeId]:
         known, active = self._nodes()
         return read_targets(user, known, active, self._policy.replicas)
+
+    def _answers_needed(self, targets: Sequence[NodeId]) -> int:
+        return answers_needed(self._policy.read_quorum, len(targets))
 
     def _write_result(
         self,

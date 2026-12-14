@@ -5,6 +5,7 @@ from dataclasses import replace
 from source.domain.node_id import NodeId
 from source.domain.placement import rank_nodes
 from source.domain.quorum import (
+    answers_needed,
     confirmations,
     latest_record,
     merge_envelopes,
@@ -68,6 +69,12 @@ def test_read_targets_never_include_dead_nodes() -> None:
 
 
 # ---------------- counting ----------------
+def test_a_read_needs_the_read_quorum_or_every_node_if_there_are_fewer() -> None:
+    assert answers_needed(3, asked=5) == 3
+    assert answers_needed(3, asked=2) == 2
+    assert answers_needed(None, asked=5) == 5  # no read quorum: every node
+
+
 def test_quorum_counts_distinct_ok_nodes() -> None:
     n1, n2, n3 = NODES[:3]
     assert quorum_reached([ok(n1), failed(n2), ok(n3)], 2)

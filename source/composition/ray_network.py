@@ -11,9 +11,9 @@ cryptography and clock with ``build_client``. It holds only plain,
 picklable settings, because Ray ships it to the actor's process.
 
 The clients on Ray keep the quorum of phase 1, ``RAY_QUORUM`` (3 replicas,
-accepted with 2), unless their settings say otherwise: the Ray clusters,
-tests and experiments are of 3 nodes. Phase 2 uses 5 and 3;
-this goes away with Ray.
+accepted with 2, reads wait for every node), unless their settings say
+otherwise: the Ray clusters, tests and experiments are of 3 nodes. Phase 2
+uses 5 and 3, and reads end with 3 answers; this goes away with Ray.
 
     handle = start_ray_client("alice", seeds=["n1", "n2", "n3"], namespace="p08")
     ray.get(handle.register.remote("Alice", "a long password"))
@@ -49,7 +49,7 @@ from source.domain.node_id import NodeId
 
 __all__ = ["RAY_QUORUM", "RayClientFactory", "RayNetwork", "start_ray_client"]
 
-RAY_QUORUM = QuorumPolicy(replicas=3, write_quorum=2)
+RAY_QUORUM = QuorumPolicy(replicas=3, write_quorum=2, read_quorum=None)
 """The quorum of phase 1, for the 3-node clusters on Ray."""
 
 

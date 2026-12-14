@@ -11,10 +11,13 @@ The rules (from the design):
   them confirm. With two nodes down three remain, so a write
   is still accepted; with three down it is not. A node known to be DEAD is skipped and the next node of the
   user's ranking takes its place, so a dead node does not cost a copy.
-* READ (collect, resolve): ask every live node that may hold the data and
-  merge. Two clients can see a different set of dead nodes, so a writer may
-  have used a replacement node; the reader asks both the user's normal nodes
-  and the replacements it would use itself.
+* READ (collect, resolve): ask every live node that may hold the data, and
+  stop as soon as ``read_quorum`` (3) of them answered. As
+  3 + 3 > 5, any 3 nodes include one that has every accepted write, so a
+  node that does not answer never holds the read up to the deadline. Two
+  clients can see a different set of dead nodes, so a writer may have used
+  a replacement node; the reader asks both the user's normal nodes and the
+  replacements it would use itself.
 * Envelopes from several nodes are merged without duplicates.
 * Of several directory records, the highest version wins.
 """
@@ -30,6 +33,7 @@ from source.domain.placement import REPLICAS, preferred_nodes, rank_nodes
 from source.domain.records import DirectoryRecord, NodeReply
 
 DEFAULT_WRITE_QUORUM = 3
+DEFAULT_READ_QUORUM = 3
 
 
 def write_targets(
@@ -66,6 +70,15 @@ def read_targets(
         write_targets(user, known, active, replicas)
     )
     return [n for n in rank_nodes(user, known) if n in wanted and n in usable]
+
+
+def answers_needed(read_quorum: int | None, asked: int) -> int:
+    """How many OK answers a read waits for when it asks ``asked`` nodes.
+
+    ``read_quorum``, or every node asked if there are fewer (with three
+    nodes down, the two left are all there is). ``None`` waits for every node.
+    """
+    return asked if read_quorum is None else min(read_quorum, asked)
 
 
 def confirmations(replies: Iterable[NodeReply[object]]) -> list[NodeId]:
