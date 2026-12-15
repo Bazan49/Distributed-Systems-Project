@@ -337,6 +337,20 @@ cliente porque no hay respuesta. Todos se traducen a un `NodeReply` (en
   se vuelve sin leer ninguna respuesta. Un nodo caído no retiene al
   cliente; si no la recibió, devuelve esos sobres en la siguiente recogida,
   el receptor los descarta por id y confirma otra vez.
+- **Sobrecarga**: un servidor nunca deja esperando en una cola sin
+  fin. Tiene dos límites y, al pasar cualquiera de ellos, responde
+  `node_error`/`busy` al momento y sigue atendiendo a los demás:
+  - **Conexiones abiertas a la vez** (`max_connections`, 128 por defecto):
+    a la siguiente se le responde `busy` con `id: null` y se cierra, sin leer
+    ninguna de sus peticiones. El cliente termina con `busy` todas las
+    llamadas de esa conexión, incluso la que aún no había podido enviarse:
+    un nodo ocupado nunca debe parecer caído.
+  - **Peticiones esperando un hilo** (`max_queued`, 256 por defecto): a la
+    siguiente se le responde `busy` con su propio `id`, y la conexión sigue.
+
+  `busy` es una respuesta: el nodo está vivo para la membresía, pero no
+  suma para el quórum. Volver a intentarlo lo decide la capa de arriba,
+  como cualquier reintento.
 - **Varias llamadas en paralelo**: salen a la vez con un plazo total.
   Cada una envía como `deadline_ms` lo que **queda** de ese plazo, y se
   responde en cuanto hay las respuestas válidas necesarias (`required`:
@@ -354,3 +368,6 @@ cliente porque no hay respuesta. Todos se traducen a un `NodeReply` (en
    pero no para el quórum.
 4. Las respuestas se emparejan por `id`, así que un servidor puede atender
    varias peticiones de una misma conexión en paralelo.
+5. Límites de sobrecarga por servidor: 128 conexiones abiertas y 256
+   peticiones esperando un hilo. Al pasarlos se responde `busy` en vez de
+   encolar (D16).

@@ -42,7 +42,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, TypeVar
 
-from source.adapters.system.net.rpc import Method, Refused, RpcServer
+from source.adapters.system.net.rpc import (
+    MAX_CONNECTIONS,
+    MAX_QUEUED,
+    Method,
+    Refused,
+    RpcServer,
+)
 from source.adapters.system.service_node import ServiceNode
 from source.domain import directory
 from source.domain.canonical import FormatError
@@ -145,6 +151,10 @@ class NodeServer:
     It takes over the node: closing the server also closes the node (its
     purge thread and its databases).
 
+    Past ``max_connections`` open connections or ``max_queued`` requests
+    waiting for a worker, it answers ``node_error``/``busy`` and goes on
+    serving the rest.
+
     Raises:
         OSError: the address cannot be bound (port in use, unknown host...).
     """
@@ -156,11 +166,20 @@ class NodeServer:
         host: str,
         port: int,
         workers: int = 8,
+        max_connections: int = MAX_CONNECTIONS,
+        max_queued: int = MAX_QUEUED,
     ) -> None:
         if node.info().node_id not in cluster.node_ids:
             raise ValueError(f"{node.info().node_id} is not in the list of nodes")
         self.node = node
-        self._server = RpcServer(host, port, node_methods(node, cluster), workers)
+        self._server = RpcServer(
+            host,
+            port,
+            node_methods(node, cluster),
+            workers,
+            max_connections=max_connections,
+            max_queued=max_queued,
+        )
         self._closed = False
 
     @property
