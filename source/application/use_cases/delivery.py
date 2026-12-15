@@ -50,7 +50,7 @@ Collaborators. Delivery needs two things from the node side, each declared
 below as a small interface so that it depends only on what it uses:
 
 * ``MailboxDepositor``, implemented by ``QuorumClient``: deposit
-  in the receiver's 3 nodes, accepted with 2. Delivery calls
+  in the receiver's nodes, accepted with the write quorum. Delivery calls
   ``QuorumClient.deposit`` and NOT ``deposit_outgoing``: the latter counts
   every try in ``attempts``, while here ``attempts`` counts only FAILED
   deposits, because it drives the backoff and the expiry.
@@ -107,7 +107,7 @@ class DepositResultLike(Protocol):
 
     @property
     def accepted(self) -> bool:
-        """True if enough mailbox nodes (2 of 3) stored the envelope."""
+        """True if enough mailbox nodes (the write quorum) stored the envelope."""
         ...
 
 

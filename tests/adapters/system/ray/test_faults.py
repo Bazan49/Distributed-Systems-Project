@@ -43,6 +43,7 @@ from source.composition.ray_launcher import (
     launch,
     parse_config,
 )
+from source.composition.ray_network import RAY_QUORUM
 from source.domain.envelope import Envelope
 from source.domain.identifiers import UserId
 from source.domain.mailbox_access import MailboxAction, MailboxRequest
@@ -236,7 +237,7 @@ def test_the_quorum_survives_one_node_down_but_not_two(
 ) -> None:
     clock = SystemClock()
     client = QuorumClient(
-        gateway(cluster), MembershipService(clock), FakeCrypto(), clock
+        gateway(cluster), MembershipService(clock), FakeCrypto(), clock, RAY_QUORUM
     )
 
     with node_down(cluster, "node-1"):

@@ -35,6 +35,7 @@ from source.application.ports.local_store import LocalStorePort
 from source.application.ports.node_gateway import NodeGatewayPort
 from source.application.ports.peer_transport import PeerTransportPort
 from source.application.use_cases.client_app import ClientApp, ClientPolicy
+from source.application.use_cases.quorum import QuorumPolicy
 from source.domain.identifiers import UserId
 
 __all__ = [
@@ -82,11 +83,14 @@ class ClientSettings:
             keeps everything in memory: it is lost when the process ends.
         kdf: cost of protecting the private key with the password.
         policy: how often the client does its periodic network work.
+        quorum: replicas and write quorum; None keeps the default of
+            phase 2 (5 replicas, accepted with 3).
     """
 
     data_dir: Path | None = None
     kdf: KdfStrength = KdfStrength.SECURE
     policy: ClientPolicy = field(default_factory=ClientPolicy)
+    quorum: QuorumPolicy | None = None
 
 
 def valid_device_name(name: str) -> bool:
@@ -135,4 +139,5 @@ def build_client(
         gateway=network.gateway,
         peers_for=network.peers_for,
         policy=settings.policy,
+        quorum_policy=settings.quorum,
     )

@@ -1,12 +1,13 @@
 """Tests for the QuorumClient, on the in-memory gateway.
 
-Acceptance criterion: with a fake gateway, the loss of 1 node does not stop a
-message from being accepted; with 2 nodes down the message is not accepted and
-stays in the send queue.
+Acceptance criterion (task 2.1, decision D5: 5 replicas, accepted with 3): with
+2 nodes down a message is still accepted; with 3 down it is not, and it stays
+in the send queue.
 """
 
 from __future__ import annotations
 
+import itertools
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -26,6 +27,7 @@ from source.application.use_cases.quorum import (
 )
 from source.domain.envelope import Envelope
 from source.domain.identifiers import UserId
+from source.domain.mailbox_access import MailboxRequest
 from source.domain.membership import NodeState
 from source.domain.node_id import NodeId
 from source.domain.outgoing_status import OutgoingStatus
@@ -41,8 +43,8 @@ from tests.support.builders import (
 )
 from tests.support.logs import event_names, events, has_event
 
-THREE = [NodeId("node-1"), NodeId("node-2"), NodeId("node-3")]
 FIVE = [NodeId(f"node-{i}") for i in range(1, 6)]
+SEVEN = [NodeId(f"node-{i}") for i in range(1, 8)]  # a dead node has a replacement
 DEAD_AFTER_MS = 300
 
 
@@ -78,17 +80,18 @@ class Cluster:
 
 @pytest.fixture
 def cluster() -> Cluster:
-    return Cluster(THREE)
+    return Cluster(FIVE)
 
 
 # ================= acceptance criterion =================
-def test_one_node_down_does_not_stop_the_message_from_being_accepted(
+def test_two_nodes_down_do_not_stop_the_message_from_being_accepted(
     cluster: Cluster,
 ) -> None:
     store = MemoryLocalStore()
     message = make_outgoing(sender=ALICE, receiver=BOB)
     store.enqueue_outgoing(message)
-    cluster.gateway.set_down(cluster.ranked_for(BOB.user_id)[0])
+    for node in cluster.ranked_for(BOB.user_id)[:2]:
+        cluster.gateway.set_down(node)
 
     sent = cluster.client.deposit_outgoing(message)
     store.update_outgoing(sent)
@@ -97,13 +100,13 @@ def test_one_node_down_does_not_stop_the_message_from_being_accepted(
     assert store.list_due_outgoing(cluster.clock.now_ms()) == []  # left the queue
 
 
-def test_with_two_nodes_down_the_message_is_not_accepted_and_stays_queued(
+def test_with_three_nodes_down_the_message_is_not_accepted_and_stays_queued(
     cluster: Cluster,
 ) -> None:
     store = MemoryLocalStore()
     message = make_outgoing(sender=ALICE, receiver=BOB)
     store.enqueue_outgoing(message)
-    for node in cluster.ranked_for(BOB.user_id)[:2]:
+    for node in cluster.ranked_for(BOB.user_id)[:3]:
         cluster.gateway.set_down(node)
 
     sent = cluster.client.deposit_outgoing(message)
@@ -119,10 +122,11 @@ def test_the_queued_message_is_accepted_on_retry_once_nodes_are_back(
     cluster: Cluster,
 ) -> None:
     message = make_outgoing(sender=ALICE, receiver=BOB)
-    for node in THREE[:2]:
+    for node in FIVE[:3]:
         cluster.gateway.set_down(node)
     first = cluster.client.deposit_outgoing(message)
-    for node in THREE[:2]:
+    assert first.status is OutgoingStatus.QUEUED
+    for node in FIVE[:3]:
         cluster.gateway.set_up(node)
 
     retried = cluster.client.deposit_outgoing(first)
@@ -137,8 +141,8 @@ def test_the_queued_message_is_accepted_on_retry_once_nodes_are_back(
 def test_deposit_with_every_node_up_is_accepted(cluster: Cluster) -> None:
     result = cluster.client.deposit(make_outgoing().envelope)
     assert result.accepted
-    assert len(result.confirmed_by) >= 2
-    assert set(result.asked) == set(THREE)
+    assert len(result.confirmed_by) >= 3
+    assert set(result.asked) == set(FIVE)
 
 
 def test_a_node_that_does_not_answer_becomes_suspect(cluster: Cluster) -> None:
@@ -152,7 +156,7 @@ def test_a_node_that_does_not_answer_becomes_suspect(cluster: Cluster) -> None:
 
 
 def test_only_queued_messages_are_sent(cluster: Cluster) -> None:
-    for node in THREE:
+    for node in FIVE:
         cluster.gateway.set_down(node)  # any call would fail
     for status in (
         OutgoingStatus.ACCEPTED,
@@ -161,22 +165,23 @@ def test_only_queued_messages_are_sent(cluster: Cluster) -> None:
     ):
         message = make_outgoing(status=status)
         assert cluster.client.deposit_outgoing(message) is message
-    assert all(cluster.membership.get_state(n) is NodeState.SUSPECT for n in THREE)
+    assert all(cluster.membership.get_state(n) is NodeState.SUSPECT for n in FIVE)
 
 
 def test_a_dead_node_is_skipped_and_the_next_node_takes_its_place() -> None:
-    cluster = Cluster(FIVE)
+    cluster = Cluster(SEVEN)
     ranked = cluster.ranked_for(BOB.user_id)
     cluster.declare_dead(ranked[0])
 
     result = cluster.client.deposit(make_outgoing().envelope)
 
     assert result.accepted
-    assert result.asked == tuple(ranked[1:4])
+    assert result.asked == tuple(ranked[1:6])
 
 
-def test_with_every_node_dead_nothing_is_called(cluster: Cluster) -> None:
-    for node in THREE:
+def test_with_every_node_dead_only_acknowledge_is_sent(cluster: Cluster) -> None:
+    """Writes and reads skip DEAD nodes; an acknowledge goes to them anyway."""
+    for node in FIVE:
         cluster.declare_dead(node)
     message = make_outgoing()
 
@@ -188,12 +193,10 @@ def test_with_every_node_dead_nothing_is_called(cluster: Cluster) -> None:
     assert (
         cluster.client.collect(collect_request(BOB, cluster.clock.now_ms())).asked == ()
     )
-    assert (
-        cluster.client.acknowledge(
-            ack_request(BOB, cluster.clock.now_ms(), [message.message_id])
-        )
-        == ()
+    acked = cluster.client.acknowledge(
+        ack_request(BOB, cluster.clock.now_ms(), [message.message_id])
     )
+    assert set(acked) == set(FIVE)
     assert (
         cluster.client.publish_record(
             signed_record(ALICE, cluster.clock.now_ms())
@@ -209,9 +212,9 @@ def test_collect_joins_what_each_node_has_without_duplicates(
 ) -> None:
     first, second = make_outgoing(seq=1), make_outgoing(seq=2)
     cluster.client.deposit(first.envelope)
-    cluster.gateway.set_down(THREE[0])  # the second goes to other nodes
+    cluster.gateway.set_down(FIVE[0])  # the second goes to other nodes
     cluster.client.deposit(second.envelope)
-    cluster.gateway.set_up(THREE[0])
+    cluster.gateway.set_up(FIVE[0])
 
     envelopes = cluster.bob_collects()
 
@@ -220,22 +223,24 @@ def test_collect_joins_what_each_node_has_without_duplicates(
     )
 
 
-def test_an_accepted_message_survives_the_loss_of_any_one_node(
+def test_an_accepted_message_survives_the_loss_of_any_two_nodes(
     cluster: Cluster,
 ) -> None:
     message = make_outgoing()
-    result = cluster.client.deposit(message.envelope)
-    for lost in result.confirmed_by:
-        cluster.gateway.set_down(lost)
-        assert cluster.bob_collects() == [message.envelope]
-        cluster.gateway.set_up(lost)
+    assert cluster.client.deposit(message.envelope).accepted
+    for lost in itertools.combinations(FIVE, 2):
+        for node in lost:
+            cluster.gateway.set_down(node)
+        assert cluster.bob_collects() == [message.envelope], lost
+        for node in lost:
+            cluster.gateway.set_up(node)
 
 
 def test_collect_reaches_a_copy_on_the_replacement_node() -> None:
     # Two clients with different views. The sender saw every node alive and
     # wrote to Bob's normal nodes. Bob's client believes the first one is dead,
     # so it asks its replacement too, and finds the message on another copy.
-    cluster = Cluster(FIVE)
+    cluster = Cluster(SEVEN)
     ranked = cluster.ranked_for(BOB.user_id)
     message = make_outgoing()
     assert cluster.client.deposit(message.envelope).accepted
@@ -249,7 +254,7 @@ def test_collect_reaches_a_copy_on_the_replacement_node() -> None:
 
     result = bob.collect(collect_request(BOB, cluster.clock.now_ms()))
 
-    assert result.asked == tuple(ranked[1:4])
+    assert result.asked == tuple(ranked[1:6])
     assert list(result.envelopes) == [message.envelope]
 
 
@@ -263,7 +268,7 @@ def test_acknowledge_deletes_the_messages_from_every_live_node(
         ack_request(BOB, cluster.clock.now_ms(), [message.message_id])
     )
 
-    assert set(asked) == set(THREE)
+    assert set(asked) == set(FIVE)
     assert cluster.bob_collects() == []
 
 
@@ -274,28 +279,47 @@ def test_acknowledge_with_a_dead_node_returns_and_tells_membership_nothing(
     message = make_outgoing()
     dead = cluster.client.deposit(message.envelope).confirmed_by[0]  # has a copy
     cluster.gateway.set_down(dead)
-    before = {n: cluster.membership.get_state(n) for n in THREE}
+    before = {n: cluster.membership.get_state(n) for n in FIVE}
 
     asked = cluster.client.acknowledge(
         ack_request(BOB, cluster.clock.now_ms(), [message.message_id])
     )
 
-    assert set(asked) == set(THREE)
-    assert {n: cluster.membership.get_state(n) for n in THREE} == before
+    assert set(asked) == set(FIVE)
+    assert {n: cluster.membership.get_state(n) for n in FIVE} == before
     cluster.gateway.set_up(dead)
     # The dead node kept its copy: it comes back at the next collect.
     assert cluster.bob_collects() == [message.envelope]
 
 
+def test_a_node_wrongly_believed_dead_also_deletes_its_copy(
+    cluster: Cluster,
+) -> None:
+    message = make_outgoing()
+    holder = cluster.ranked_for(BOB.user_id)[0]  # gets a copy
+    assert holder in cluster.client.deposit(message.envelope).confirmed_by
+    cluster.declare_dead(holder)
+    cluster.gateway.set_up(holder)  # back, but this client still thinks it dead
+
+    asked = cluster.client.acknowledge(
+        ack_request(BOB, cluster.clock.now_ms(), [message.message_id])
+    )
+
+    assert holder in asked
+    request = collect_request(BOB, cluster.clock.now_ms())
+    [reply] = cluster.gateway.collect([holder], request, 1, 1_000)
+    assert reply.ok and reply.value == []  # deleted: it will not hand it over again
+
+
 def test_a_node_that_refuses_a_request_stays_alive(cluster: Cluster) -> None:
     request = collect_request(BOB, cluster.clock.now_ms())
-    cluster.client.collect(request)
+    cluster.gateway.collect(FIVE, request, len(FIVE), 1_000)  # every node saw it
     cluster.clock.advance(50)
 
     replayed = cluster.client.collect(request)  # same nonce: every node refuses
 
     assert replayed.answered_by == ()
-    assert all(cluster.membership.get_state(n) is NodeState.ALIVE for n in THREE)
+    assert all(cluster.membership.get_state(n) is NodeState.ALIVE for n in FIVE)
 
 
 def test_collect_and_acknowledge_check_the_kind_of_request(
@@ -310,14 +334,15 @@ def test_collect_and_acknowledge_check_the_kind_of_request(
 
 
 # ================= directory =================
-def test_publish_is_accepted_with_one_node_down_but_not_with_two(
+def test_publish_is_accepted_with_two_nodes_down_but_not_with_three(
     cluster: Cluster,
 ) -> None:
-    cluster.gateway.set_down(THREE[0])
+    for node in FIVE[:2]:
+        cluster.gateway.set_down(node)
     assert cluster.client.publish_record(
         signed_record(ALICE, cluster.clock.now_ms(), version=1)
     ).accepted
-    cluster.gateway.set_down(THREE[1])
+    cluster.gateway.set_down(FIVE[2])
     assert not cluster.client.publish_record(
         signed_record(ALICE, cluster.clock.now_ms(), version=2)
     ).accepted
@@ -328,7 +353,7 @@ def test_resolve_returns_the_highest_version_even_if_a_node_is_behind(
 ) -> None:
     now = cluster.clock.now_ms()
     behind = cluster.ranked_for(ALICE.user_id)[0]
-    for node in THREE:  # v1 everywhere (a write may stop after 2 nodes)
+    for node in FIVE:  # v1 everywhere (a write may stop after 3 nodes)
         cluster.gateway.publish_record([node], signed_record(ALICE, now), 1, 1_000)
     cluster.gateway.set_down(behind)
     v2 = signed_record(ALICE, now, version=2)
@@ -344,7 +369,7 @@ def test_resolve_of_an_unknown_user_is_none(cluster: Cluster) -> None:
 
 def test_resolve_with_every_node_down_is_none(cluster: Cluster) -> None:
     cluster.client.publish_record(signed_record(ALICE, cluster.clock.now_ms()))
-    for node in THREE:
+    for node in FIVE:
         cluster.gateway.set_down(node)
     assert cluster.client.resolve(ALICE.user_id) is None
 
@@ -376,7 +401,7 @@ def _resolve_with_lie(make_lie: Lie | None) -> DirectoryRecord | None:
     now = clock.now_ms()
     real = signed_record(ALICE, now, version=1)
     lie = make_lie(real) if make_lie is not None else real
-    gateway = _LyingGateway(THREE, clock, lie)
+    gateway = _LyingGateway(FIVE, clock, lie)
     client = QuorumClient(gateway, MembershipService(clock), FakeCrypto(), clock)
     return client.resolve(ALICE.user_id)
 
@@ -407,7 +432,7 @@ def test_the_client_ignores_records_a_node_cannot_prove(make_lie: Lie) -> None:
 def test_the_client_ignores_a_genuine_but_expired_record() -> None:
     clock = ManualClock()
     expired = signed_record(ALICE, clock.now_ms() - 120_000)  # lease ended 60 s ago
-    gateway = _LyingGateway(THREE, clock, expired)
+    gateway = _LyingGateway(FIVE, clock, expired)
     client = QuorumClient(gateway, MembershipService(clock), FakeCrypto(), clock)
     assert client.resolve(ALICE.user_id) is None
 
@@ -416,14 +441,14 @@ def test_the_client_ignores_a_genuine_but_expired_record() -> None:
 def test_refresh_membership_revives_a_dead_node_that_came_back(
     cluster: Cluster,
 ) -> None:
-    node = THREE[0]
+    node = FIVE[0]
     cluster.declare_dead(node)
-    assert node not in cluster.membership.get_active_nodes(THREE)
+    assert node not in cluster.membership.get_active_nodes(FIVE)
     cluster.gateway.set_up(node)
 
     alive = cluster.client.refresh_membership()
 
-    assert set(alive) == set(THREE)
+    assert set(alive) == set(FIVE)
     assert cluster.membership.get_state(node) is NodeState.ALIVE
 
 
@@ -435,11 +460,69 @@ def test_refresh_membership_revives_a_dead_node_that_came_back(
         {"timeout_ms": 0},
         {"replicas": 3, "write_quorum": 4},
         {"timeout_ms": 1.5},
+        {"read_quorum": 0},
+        {"read_quorum": 1.5},
+        {"read_quorum": 6},  # more than the 5 replicas
+        {"write_quorum": 2, "read_quorum": 3},  # 2 + 3 = 5: may miss a write
     ],
 )
 def test_invalid_policies_are_rejected(kwargs: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         QuorumPolicy(**kwargs)
+
+
+# ================= reads end with the read quorum (task 2.2) =================
+class RecordingGateway(InMemoryNodeGateway):
+    """Remembers the ``required`` of every read."""
+
+    def __init__(self, nodes: list[NodeId], clock: ManualClock) -> None:
+        super().__init__(nodes, clock, FakeCrypto())
+        self.required: list[int] = []
+
+    def collect(
+        self,
+        nodes: Sequence[NodeId],
+        request: MailboxRequest,
+        required: int,
+        timeout_ms: int,
+    ) -> list[NodeReply[list[Envelope]]]:
+        self.required.append(required)
+        return super().collect(nodes, request, required, timeout_ms)
+
+    def resolve_record(
+        self,
+        nodes: Sequence[NodeId],
+        user_id: UserId,
+        required: int,
+        timeout_ms: int,
+    ) -> list[NodeReply[DirectoryRecord | None]]:
+        self.required.append(required)
+        return super().resolve_record(nodes, user_id, required, timeout_ms)
+
+
+def reads_with(policy: QuorumPolicy | None, dead: int = 0) -> list[int]:
+    """The ``required`` of a collect and a resolve, with ``dead`` nodes DEAD."""
+    cluster = Cluster(FIVE)
+    gateway = RecordingGateway(FIVE, cluster.clock)
+    cluster.gateway = gateway
+    cluster.client = QuorumClient(
+        gateway, cluster.membership, FakeCrypto(), cluster.clock, policy
+    )
+    for node in FIVE[:dead]:
+        cluster.declare_dead(node)
+    cluster.client.collect(collect_request(BOB, cluster.clock.now_ms()))
+    cluster.client.resolve(ALICE.user_id)
+    return gateway.required
+
+
+def test_reads_end_with_three_answers_or_with_every_live_node() -> None:
+    assert reads_with(None) == [3, 3]  # 5 asked, the first 3 answers are enough
+    assert reads_with(None, dead=3) == [2, 2]  # only 2 left: both are needed
+
+
+def test_without_a_read_quorum_reads_wait_for_every_node() -> None:
+    """``read_quorum=None``, as on Ray (phase 1)."""
+    assert reads_with(QuorumPolicy(read_quorum=None)) == [5, 5]
 
 
 # ======== logs: quorum.write / quorum.write_failed (docs/logging.md) ========
@@ -469,7 +552,7 @@ def test_an_accepted_deposit_is_logged_with_its_nodes(
 def test_a_deposit_without_quorum_is_a_warning_with_the_same_fields(
     cluster: Cluster, debug_logs: pytest.LogCaptureFixture
 ) -> None:
-    for node in cluster.ranked_for(BOB.user_id)[:2]:
+    for node in cluster.ranked_for(BOB.user_id)[:3]:
         cluster.gateway.set_down(node)
     envelope = make_outgoing().envelope
 
@@ -480,8 +563,8 @@ def test_a_deposit_without_quorum_is_a_warning_with_the_same_fields(
     assert fields["kind"] is WriteKind.DEPOSIT
     assert fields["msg"] == envelope.message_id
     assert fields["outcome"] is WriteOutcome.NO_QUORUM
-    assert len(fields["asked"]) == 3
-    assert len(fields["confirmed_by"]) == 1
+    assert len(fields["asked"]) == 5
+    assert len(fields["confirmed_by"]) == 2
     [record] = [r for r in debug_logs.records if r.getMessage() == name]
     assert record.levelno == logging.WARNING
 
@@ -502,7 +585,7 @@ def test_a_publish_is_logged_with_the_user_not_a_message(
 def test_a_write_with_no_live_node_is_still_logged(
     cluster: Cluster, debug_logs: pytest.LogCaptureFixture
 ) -> None:
-    for node in THREE:
+    for node in FIVE:
         cluster.declare_dead(node)
     cluster.client.deposit(make_outgoing().envelope)
     assert has_event(

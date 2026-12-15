@@ -44,13 +44,21 @@ from source.domain.node_replies import (
     NodeError,
     encode_result,
 )
+from source.domain.outgoing_status import OutgoingStatus
 from tests.contracts.mailbox_store_contract import make_envelope
 from tests.contracts.node_gateway_contract import (
     GatewayHarness,
     NodeGatewayContract,
     eventually,
 )
-from tests.support.builders import BOB, collect_request, make_outgoing
+from tests.support.builders import (
+    ALICE,
+    BOB,
+    ack_request,
+    collect_request,
+    make_outgoing,
+    signed_record,
+)
 from tests.support.logs import has_event
 
 TIMEOUT_MS = 2_000
@@ -82,12 +90,13 @@ def cluster_of(ports: dict[NodeId, int], seeds: int = 1) -> ClusterMap:
 
 
 class TcpHarness:
-    """Three real nodes on free ports, plus the ability to stop and restart them."""
+    """Real nodes (3 by default) on free ports, that can be stopped and restarted."""
 
-    def __init__(self, data_dir: Path) -> None:
-        self.nodes = [NodeId(f"node-{i}") for i in (1, 2, 3)]
+    def __init__(self, data_dir: Path, count: int = 3) -> None:
+        self.nodes = [NodeId(f"node-{i}") for i in range(1, count + 1)]
         self.clock: ClockPort = SystemClock()
-        self.cluster = cluster_of(dict(zip(self.nodes, free_ports(3), strict=True)))
+        ports = free_ports(count)
+        self.cluster = cluster_of(dict(zip(self.nodes, ports, strict=True)))
         self._data_dir = data_dir
         self.servers = {node: self._start(node) for node in self.nodes}
         self.gateway: NodeGatewayPort = TcpNodeGateway(self.cluster)
@@ -173,17 +182,87 @@ def test_the_list_is_the_static_one_even_with_nodes_down(
     assert tcp_harness.gateway.list_nodes() == tcp_harness.nodes  # D3
 
 
-def test_the_quorum_client_accepts_with_one_node_down_and_not_with_two(
-    tcp_harness: TcpHarness,
+def test_with_five_real_nodes_two_down_accept_and_three_down_do_not(
+    tmp_path: Path,
 ) -> None:
-    clock = SystemClock()
-    client = QuorumClient(
-        tcp_harness.gateway, MembershipService(clock), FakeCrypto(), clock
-    )
-    tcp_harness.set_down(tcp_harness.nodes[0])
-    assert client.deposit(make_outgoing().envelope).accepted
-    tcp_harness.set_down(tcp_harness.nodes[1])
-    assert not client.deposit(make_outgoing().envelope).accepted
+    """The plan's "done when" for task 2.1 (D5: 5 replicas, accepted with 3)."""
+    harness = TcpHarness(tmp_path, count=5)
+    try:
+        clock = SystemClock()
+        client = QuorumClient(
+            harness.gateway, MembershipService(clock), FakeCrypto(), clock
+        )
+        for node in harness.nodes[:2]:
+            harness.set_down(node)
+        assert client.deposit(make_outgoing().envelope).accepted
+        harness.set_down(harness.nodes[2])
+        queued = client.deposit_outgoing(make_outgoing())
+        assert queued.status is OutgoingStatus.QUEUED  # stays in the send queue
+    finally:
+        harness.close()
+
+
+def test_a_node_that_never_answers_does_not_hold_up_a_read(tmp_path: Path) -> None:
+    """The plan's "done when" for task 2.2: reads end with 3 answers (D5)."""
+    harness = TcpHarness(tmp_path, count=5)
+    silent = harness.nodes[4]
+    harness.set_down(silent)
+    address = harness.cluster.address_of(silent)
+    try:
+        # It takes the connection and the request, and never answers.
+        with socket.create_server((address.host, address.port)):
+            clock = SystemClock()
+            client = QuorumClient(
+                harness.gateway, MembershipService(clock), FakeCrypto(), clock
+            )
+            message = make_outgoing()
+            assert client.deposit(message.envelope).accepted
+            record = signed_record(ALICE, clock.now_ms())
+            assert client.publish_record(record).accepted
+
+            started = time.monotonic()
+            collected = client.collect(collect_request(BOB, clock.now_ms()))
+            resolved = client.resolve(ALICE.user_id)
+            took = time.monotonic() - started
+
+            assert silent in collected.asked and silent not in collected.answered_by
+            assert list(collected.envelopes) == [message.envelope]
+            assert resolved == record
+            assert took < 1.0  # each read alone could wait 2 s for that node
+    finally:
+        harness.close()
+
+
+def test_acknowledging_does_not_wait_for_a_node_that_never_answers(
+    tmp_path: Path,
+) -> None:
+    """The plan's "done when" for task 2.3: confirming never holds the client."""
+    harness = TcpHarness(tmp_path, count=5)
+    silent = harness.nodes[4]
+    harness.set_down(silent)
+    address = harness.cluster.address_of(silent)
+    try:
+        with socket.create_server((address.host, address.port)):  # never answers
+            clock = SystemClock()
+            client = QuorumClient(
+                harness.gateway, MembershipService(clock), FakeCrypto(), clock
+            )
+            message = make_outgoing()
+            assert client.deposit(message.envelope).accepted
+
+            ack = ack_request(BOB, clock.now_ms(), [message.message_id])
+            started = time.monotonic()
+            asked = client.acknowledge(ack)
+            assert time.monotonic() - started < 0.2  # its timeout is 2 s
+            assert silent in asked
+
+            def deleted() -> bool:  # by the nodes that answer
+                request = collect_request(BOB, clock.now_ms())
+                return client.collect(request).envelopes == ()
+
+            assert eventually(deleted)
+    finally:
+        harness.close()
 
 
 def test_bad_timeouts_are_a_bug_of_the_caller(tcp_harness: TcpHarness) -> None:

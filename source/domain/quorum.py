@@ -7,13 +7,21 @@ answers here.
 The rules (from the design):
 
 * WRITE (deposit an envelope, publish a record): send to the user's
-  ``REPLICAS`` (3) nodes and call it accepted when ``write_quorum`` (2) of
-  them confirm. A node known to be DEAD is skipped and the next node of the
+  ``REPLICAS`` (5) nodes and call it accepted when ``write_quorum`` (3) of
+  them confirm. With two nodes down three remain, so a write
+  is still accepted; with three down it is not. A node known to be DEAD is skipped and the next node of the
   user's ranking takes its place, so a dead node does not cost a copy.
-* READ (collect, resolve): ask every live node that may hold the data and
-  merge. Two clients can see a different set of dead nodes, so a writer may
-  have used a replacement node; the reader asks both the user's normal nodes
-  and the replacements it would use itself.
+* READ (collect, resolve): ask every live node that may hold the data, and
+  stop as soon as ``read_quorum`` (3) of them answered. As
+  3 + 3 > 5, any 3 nodes include one that has every accepted write, so a
+  node that does not answer never holds the read up to the deadline. Two
+  clients can see a different set of dead nodes, so a writer may have used
+  a replacement node; the reader asks both the user's normal nodes and the
+  replacements it would use itself.
+* ACKNOWLEDGE (delete what the receiver has): to EVERY node that may hold
+  the mailbox, the ones this client believes dead too, without waiting for
+  any answer. It costs nothing, and a node wrongly believed
+  dead deletes its copy instead of handing it over again.
 * Envelopes from several nodes are merged without duplicates.
 * Of several directory records, the highest version wins.
 """
@@ -28,7 +36,8 @@ from source.domain.node_id import NodeId
 from source.domain.placement import REPLICAS, preferred_nodes, rank_nodes
 from source.domain.records import DirectoryRecord, NodeReply
 
-DEFAULT_WRITE_QUORUM = 2
+DEFAULT_WRITE_QUORUM = 3
+DEFAULT_READ_QUORUM = 3
 
 
 def write_targets(
@@ -47,24 +56,45 @@ def write_targets(
     return preferred_nodes(user, [n for n in known if n in usable], replicas)
 
 
+def acknowledge_targets(
+    user: UserId,
+    known: Collection[NodeId],
+    active: Collection[NodeId],
+    replicas: int = REPLICAS,
+) -> list[NodeId]:
+    """Every node that may hold ``user``'s data, best first, dead ones included.
+
+    That is the user's normal nodes (as if nobody were dead) plus the
+    replacements this client would write to. A writer that thought a node was
+    dead used a replacement; a writer that did not used the normal node.
+    Either way the copy is in this list.
+    """
+    wanted = set(preferred_nodes(user, known, replicas)) | set(
+        write_targets(user, known, active, replicas)
+    )
+    return [n for n in rank_nodes(user, known) if n in wanted]
+
+
 def read_targets(
     user: UserId,
     known: Collection[NodeId],
     active: Collection[NodeId],
     replicas: int = REPLICAS,
 ) -> list[NodeId]:
-    """Every active node that may hold ``user``'s data, best first.
-
-    That is the user's normal nodes (as if nobody were dead) plus the
-    replacements this client would write to. A writer that thought a node was
-    dead used a replacement; a writer that did not used the normal node.
-    Either way the copy is in this list, unless the node is DEAD now.
-    """
+    """The ``acknowledge_targets`` that are active: a read skips DEAD nodes."""
     usable = set(active)
-    wanted = set(preferred_nodes(user, known, replicas)) | set(
-        write_targets(user, known, active, replicas)
-    )
-    return [n for n in rank_nodes(user, known) if n in wanted and n in usable]
+    return [
+        n for n in acknowledge_targets(user, known, active, replicas) if n in usable
+    ]
+
+
+def answers_needed(read_quorum: int | None, asked: int) -> int:
+    """How many OK answers a read waits for when it asks ``asked`` nodes.
+
+    ``read_quorum``, or every node asked if there are fewer (with three
+    nodes down, the two left are all there is). ``None`` waits for every node.
+    """
+    return asked if read_quorum is None else min(read_quorum, asked)
 
 
 def confirmations(replies: Iterable[NodeReply[object]]) -> list[NodeId]:

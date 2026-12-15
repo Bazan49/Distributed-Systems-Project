@@ -11,6 +11,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from datetime import timezone
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -384,6 +385,25 @@ def test_a_wait_longer_than_one_call_lasts_the_whole_time_asked_for(
     started = time.monotonic()
     assert remote.wait_for_change(before, 1.0) == before
     assert 1.0 <= time.monotonic() - started < 2
+
+
+def test_the_last_call_of_a_wait_covers_what_is_left_rounded_up(
+    world: World, serve: Serve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """200.4 ms left is a call of 201 ms: 200 would end the wait too early."""
+    remote = serve(world.user("Alice"))
+    monkeypatch.setattr(
+        tcp_remote_client, "time", SimpleNamespace(monotonic=lambda: 100.0)
+    )
+    asked: list[int] = []
+
+    def call(method: str, after: int, wait_ms: int, timeout_ms: int) -> int:
+        asked.append(wait_ms)
+        return after  # no change
+
+    monkeypatch.setattr(remote, "_call", call)
+    assert remote.wait_for_change(7, 0.2004) == 7
+    assert asked == [201]
 
 
 def test_a_change_during_a_later_call_of_a_long_wait_wakes_it_up(

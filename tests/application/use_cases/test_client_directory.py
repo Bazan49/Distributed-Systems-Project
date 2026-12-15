@@ -29,7 +29,7 @@ from source.domain.placement import rank_nodes
 from tests.support.builders import ALICE, BOB, CARLA, Person, make_identity
 from tests.support.logs import event_names, has_event
 
-NODES = [NodeId("node-1"), NodeId("node-2"), NodeId("node-3")]
+NODES = [NodeId(f"node-{i}") for i in range(1, 6)]  # 5 replicas, W = 3 (D5)
 LEASE_MS = 30_000
 MARGIN_MS = 20_000  # renew when 20 s are left, i.e. 10 s after publishing
 APP_TICK_MS = 1_000
@@ -195,7 +195,7 @@ def test_a_failed_renewal_is_retried_until_the_nodes_come_back(
     world: World,
 ) -> None:
     first = world.alice.publish()
-    for node in rank_nodes(ALICE.user_id, NODES)[:2]:
+    for node in rank_nodes(ALICE.user_id, NODES)[:3]:
         world.gateway.set_down(node)
 
     world.run_app(LEASE_MS - MARGIN_MS)  # renewal due, but no quorum
@@ -213,7 +213,7 @@ def test_a_failed_renewal_is_retried_until_the_nodes_come_back(
 
 
 def test_a_failed_publish_leaves_me_offline(world: World) -> None:
-    for node in NODES[:2]:
+    for node in NODES[:3]:
         world.gateway.set_down(node)
     attempt = world.alice.publish()
     assert not attempt.accepted
@@ -303,7 +303,7 @@ def test_a_failed_renewal_says_how_long_the_old_presence_lasts(
     world: World, caplog: pytest.LogCaptureFixture
 ) -> None:
     world.alice.publish()
-    for node in rank_nodes(ALICE.user_id, NODES)[:2]:
+    for node in rank_nodes(ALICE.user_id, NODES)[:3]:
         world.gateway.set_down(node)
     world.clock.advance(LEASE_MS - MARGIN_MS)
     caplog.set_level(logging.DEBUG, logger="p08")
@@ -326,7 +326,7 @@ def test_a_failed_first_publish_has_nothing_left(
     world: World, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG, logger="p08")
-    for node in NODES[:2]:
+    for node in NODES[:3]:
         world.gateway.set_down(node)
     world.alice.publish()
     assert has_event(caplog, "presence.renew_failed", expires_in_ms=0)

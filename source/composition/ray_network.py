@@ -10,6 +10,11 @@ log, finds the nodes from the initial ones, and wires the real store,
 cryptography and clock with ``build_client``. It holds only plain,
 picklable settings, because Ray ships it to the actor's process.
 
+The clients on Ray keep the quorum of phase 1, ``RAY_QUORUM`` (3 replicas,
+accepted with 2, reads wait for every node), unless their settings say
+otherwise: the Ray clusters, tests and experiments are of 3 nodes. Phase 2
+uses 5 and 3, and reads end with 3 answers; this goes away with Ray.
+
     handle = start_ray_client("alice", seeds=["n1", "n2", "n3"], namespace="p08")
     ray.get(handle.register.remote("Alice", "a long password"))
 """
@@ -18,7 +23,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +35,7 @@ from source.adapters.system.ray.ray_peer_transport import RayPeerTransport
 from source.application.ports.node_gateway import NodeGatewayPort
 from source.application.ports.peer_transport import PeerTransportPort
 from source.application.use_cases.client_app import ClientApp
+from source.application.use_cases.quorum import QuorumPolicy
 from source.composition.client import (
     ClientSettings,
     build_client,
@@ -41,7 +47,10 @@ from source.composition.logging_setup import configure_logging
 from source.domain.identifiers import UserId
 from source.domain.node_id import NodeId
 
-__all__ = ["RayClientFactory", "RayNetwork", "start_ray_client"]
+__all__ = ["RAY_QUORUM", "RayClientFactory", "RayNetwork", "start_ray_client"]
+
+RAY_QUORUM = QuorumPolicy(replicas=3, write_quorum=2, read_quorum=None)
+"""The quorum of phase 1, for the 3-node clusters on Ray."""
 
 
 class RayNetwork:
@@ -107,12 +116,15 @@ class RayClientFactory:
         gateway = RayNodeGateway.from_seeds(
             [NodeId(seed) for seed in self.seeds], self.namespace
         )
+        settings = self.settings
+        if settings.quorum is None:
+            settings = replace(settings, quorum=RAY_QUORUM)
         return build_client(
             network=RayNetwork(gateway, self.namespace, guard),
-            store=make_store(self.settings, self.device),
-            crypto=make_crypto(self.settings.kdf),
+            store=make_store(settings, self.device),
+            crypto=make_crypto(settings.kdf),
             clock=SystemClock(),
-            settings=self.settings,
+            settings=settings,
         )
 
 
