@@ -54,6 +54,7 @@ from tests.contracts.node_gateway_contract import (
 from tests.support.builders import (
     ALICE,
     BOB,
+    ack_request,
     collect_request,
     make_outgoing,
     signed_record,
@@ -228,6 +229,38 @@ def test_a_node_that_never_answers_does_not_hold_up_a_read(tmp_path: Path) -> No
             assert list(collected.envelopes) == [message.envelope]
             assert resolved == record
             assert took < 1.0  # each read alone could wait 2 s for that node
+    finally:
+        harness.close()
+
+
+def test_acknowledging_does_not_wait_for_a_node_that_never_answers(
+    tmp_path: Path,
+) -> None:
+    """The plan's "done when" for task 2.3: confirming never holds the client."""
+    harness = TcpHarness(tmp_path, count=5)
+    silent = harness.nodes[4]
+    harness.set_down(silent)
+    address = harness.cluster.address_of(silent)
+    try:
+        with socket.create_server((address.host, address.port)):  # never answers
+            clock = SystemClock()
+            client = QuorumClient(
+                harness.gateway, MembershipService(clock), FakeCrypto(), clock
+            )
+            message = make_outgoing()
+            assert client.deposit(message.envelope).accepted
+
+            ack = ack_request(BOB, clock.now_ms(), [message.message_id])
+            started = time.monotonic()
+            asked = client.acknowledge(ack)
+            assert time.monotonic() - started < 0.2  # its timeout is 2 s
+            assert silent in asked
+
+            def deleted() -> bool:  # by the nodes that answer
+                request = collect_request(BOB, clock.now_ms())
+                return client.collect(request).envelopes == ()
+
+            assert eventually(deleted)
     finally:
         harness.close()
 

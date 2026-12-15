@@ -18,6 +18,10 @@ The rules (from the design):
   clients can see a different set of dead nodes, so a writer may have used
   a replacement node; the reader asks both the user's normal nodes and the
   replacements it would use itself.
+* ACKNOWLEDGE (delete what the receiver has): to EVERY node that may hold
+  the mailbox, the ones this client believes dead too, without waiting for
+  any answer. It costs nothing, and a node wrongly believed
+  dead deletes its copy instead of handing it over again.
 * Envelopes from several nodes are merged without duplicates.
 * Of several directory records, the highest version wins.
 """
@@ -52,24 +56,36 @@ def write_targets(
     return preferred_nodes(user, [n for n in known if n in usable], replicas)
 
 
+def acknowledge_targets(
+    user: UserId,
+    known: Collection[NodeId],
+    active: Collection[NodeId],
+    replicas: int = REPLICAS,
+) -> list[NodeId]:
+    """Every node that may hold ``user``'s data, best first, dead ones included.
+
+    That is the user's normal nodes (as if nobody were dead) plus the
+    replacements this client would write to. A writer that thought a node was
+    dead used a replacement; a writer that did not used the normal node.
+    Either way the copy is in this list.
+    """
+    wanted = set(preferred_nodes(user, known, replicas)) | set(
+        write_targets(user, known, active, replicas)
+    )
+    return [n for n in rank_nodes(user, known) if n in wanted]
+
+
 def read_targets(
     user: UserId,
     known: Collection[NodeId],
     active: Collection[NodeId],
     replicas: int = REPLICAS,
 ) -> list[NodeId]:
-    """Every active node that may hold ``user``'s data, best first.
-
-    That is the user's normal nodes (as if nobody were dead) plus the
-    replacements this client would write to. A writer that thought a node was
-    dead used a replacement; a writer that did not used the normal node.
-    Either way the copy is in this list, unless the node is DEAD now.
-    """
+    """The ``acknowledge_targets`` that are active: a read skips DEAD nodes."""
     usable = set(active)
-    wanted = set(preferred_nodes(user, known, replicas)) | set(
-        write_targets(user, known, active, replicas)
-    )
-    return [n for n in rank_nodes(user, known) if n in wanted and n in usable]
+    return [
+        n for n in acknowledge_targets(user, known, active, replicas) if n in usable
+    ]
 
 
 def answers_needed(read_quorum: int | None, asked: int) -> int:

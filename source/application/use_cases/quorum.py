@@ -5,7 +5,8 @@
   ACCEPTED only if the quorum was reached; otherwise it stays QUEUED.
 * ``collect``: ask every live node that may hold the receiver's mailbox and
   merge what the first 3 that answer return (read quorum).
-* ``acknowledge``: ask them all to delete, without waiting for their answers.
+* ``acknowledge``: ask every node that may hold it to delete, those believed
+  dead too, without waiting for their answers.
 * ``publish_record`` / ``resolve``: the same quorums for directory records; on
   read, the highest valid version among those answers wins.
 
@@ -53,6 +54,7 @@ from source.domain.placement import REPLICAS
 from source.domain.quorum import (
     DEFAULT_READ_QUORUM,
     DEFAULT_WRITE_QUORUM,
+    acknowledge_targets,
     answers_needed,
     confirmations,
     latest_record,
@@ -227,17 +229,23 @@ class QuorumClient:
         )
 
     def acknowledge(self, request: MailboxRequest) -> tuple[NodeId, ...]:
-        """Ask every live node of the receiver to delete the listed envelopes.
+        """Ask every node of the receiver to delete the listed envelopes.
 
-        Does not wait for the nodes (see ``NodeGatewayPort.acknowledge``), so
-        it returns the nodes ASKED, not the ones that confirmed, and it tells
-        membership nothing. A node that missed it (down) may return those
-        envelopes again later; the receiver drops them as duplicates and
-        acknowledges again.
+        Every node that may hold the mailbox, those this client believes dead
+        too, it costs nothing, since it does not wait for the
+        nodes (see ``NodeGatewayPort.acknowledge``), and a node wrongly
+        believed dead deletes its copy instead of handing it over again. So a
+        node that is down or never answers cannot hold the client. It returns
+        the nodes ASKED, not the ones that confirmed, and tells membership
+        nothing. A node that missed it (down) may return those envelopes again
+        later; the receiver drops them as duplicates and acknowledges again.
         """
         if request.action is not MailboxAction.ACKNOWLEDGE:
             raise ValueError("acknowledge needs an ACKNOWLEDGE request")
-        targets = self._read_targets(request.receiver)
+        known, active = self._nodes()
+        targets = acknowledge_targets(
+            request.receiver, known, active, self._policy.replicas
+        )
         if targets:
             self._gateway.acknowledge(targets, request, self._policy.timeout_ms)
         return tuple(targets)

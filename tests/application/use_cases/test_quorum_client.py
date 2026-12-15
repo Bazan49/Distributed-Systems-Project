@@ -179,7 +179,8 @@ def test_a_dead_node_is_skipped_and_the_next_node_takes_its_place() -> None:
     assert result.asked == tuple(ranked[1:6])
 
 
-def test_with_every_node_dead_nothing_is_called(cluster: Cluster) -> None:
+def test_with_every_node_dead_only_acknowledge_is_sent(cluster: Cluster) -> None:
+    """Writes and reads skip DEAD nodes; an acknowledge goes to them anyway."""
     for node in FIVE:
         cluster.declare_dead(node)
     message = make_outgoing()
@@ -192,12 +193,10 @@ def test_with_every_node_dead_nothing_is_called(cluster: Cluster) -> None:
     assert (
         cluster.client.collect(collect_request(BOB, cluster.clock.now_ms())).asked == ()
     )
-    assert (
-        cluster.client.acknowledge(
-            ack_request(BOB, cluster.clock.now_ms(), [message.message_id])
-        )
-        == ()
+    acked = cluster.client.acknowledge(
+        ack_request(BOB, cluster.clock.now_ms(), [message.message_id])
     )
+    assert set(acked) == set(FIVE)
     assert (
         cluster.client.publish_record(
             signed_record(ALICE, cluster.clock.now_ms())
@@ -291,6 +290,25 @@ def test_acknowledge_with_a_dead_node_returns_and_tells_membership_nothing(
     cluster.gateway.set_up(dead)
     # The dead node kept its copy: it comes back at the next collect.
     assert cluster.bob_collects() == [message.envelope]
+
+
+def test_a_node_wrongly_believed_dead_also_deletes_its_copy(
+    cluster: Cluster,
+) -> None:
+    message = make_outgoing()
+    holder = cluster.ranked_for(BOB.user_id)[0]  # gets a copy
+    assert holder in cluster.client.deposit(message.envelope).confirmed_by
+    cluster.declare_dead(holder)
+    cluster.gateway.set_up(holder)  # back, but this client still thinks it dead
+
+    asked = cluster.client.acknowledge(
+        ack_request(BOB, cluster.clock.now_ms(), [message.message_id])
+    )
+
+    assert holder in asked
+    request = collect_request(BOB, cluster.clock.now_ms())
+    [reply] = cluster.gateway.collect([holder], request, 1, 1_000)
+    assert reply.ok and reply.value == []  # deleted: it will not hand it over again
 
 
 def test_a_node_that_refuses_a_request_stays_alive(cluster: Cluster) -> None:

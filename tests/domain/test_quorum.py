@@ -5,6 +5,7 @@ from dataclasses import replace
 from source.domain.node_id import NodeId
 from source.domain.placement import rank_nodes
 from source.domain.quorum import (
+    acknowledge_targets,
     answers_needed,
     confirmations,
     latest_record,
@@ -61,6 +62,13 @@ def test_read_targets_include_the_replacement_of_a_dead_node() -> None:
     # The reader must cover both, minus the node it believes dead.
     active = [n for n in NODES if n != RANKED[0]]
     assert read_targets(USER, NODES, active) == RANKED[1:6]
+
+
+def test_acknowledge_targets_include_the_nodes_believed_dead() -> None:
+    active = [n for n in NODES if n != RANKED[0]]
+    # The normal nodes, the dead one too, plus the replacement of the dead one.
+    assert acknowledge_targets(USER, NODES, active) == RANKED[:6]
+    assert acknowledge_targets(USER, NODES, []) == RANKED[:5]  # all dead: normal ones
 
 
 def test_read_targets_never_include_dead_nodes() -> None:
