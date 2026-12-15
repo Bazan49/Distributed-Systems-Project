@@ -131,6 +131,7 @@ como `[redacted]`.
 | `launcher.killed` | WARNING | Fase 2: un proceso no se detuvo con SIGTERM a tiempo y se mató con SIGKILL (`process`) |
 | `rpc.bad_frame` | WARNING | Un servidor recibe una trama vacía o demasiado grande (`length`) y cierra la conexión |
 | `rpc.method_failed` | ERROR | Un método falló en el servidor; el cliente solo recibe `node_error`/`internal` |
+| `rpc.busy` | WARNING | Un servidor pasa uno de sus límites de sobrecarga y responde `node_error`/`busy`: `reason` es `connections` (demasiadas conexiones abiertas: se cierra la nueva, con `peer`) o `queue` (demasiadas peticiones esperando un hilo: se rechaza esa, con `peer` y `method`) |
 | `rpc.expired` | DEBUG | Una petición caducó en la cola del servidor: ni se ejecuta ni se responde |
 | `rpc.late_answer` | DEBUG | Llega una respuesta que nadie espera (su llamada ya agotó el plazo): se ignora |
 | `rpc.bad_response` | WARNING | Un servidor responde algo que no es nuestro RPC: se cierra la conexión |

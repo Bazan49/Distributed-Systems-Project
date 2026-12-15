@@ -35,6 +35,7 @@ from source.application.use_cases.membership import MembershipService
 from source.application.use_cases.quorum import QuorumClient
 from source.domain.cluster import ClusterMap, parse_cluster_map
 from source.domain.endpoint import Endpoint
+from source.domain.membership import NodeState
 from source.domain.node_id import NodeId
 from source.domain.node_replies import (
     PING,
@@ -262,6 +263,49 @@ def test_acknowledging_does_not_wait_for_a_node_that_never_answers(
 
             assert eventually(deleted)
     finally:
+        harness.close()
+
+
+def test_a_real_node_past_its_limit_is_busy_alive_and_goes_on(
+    tmp_path: Path,
+) -> None:
+    """
+    A real node that is past its limit is busy, alive, and goes on.
+    node-1 takes one connection at most, and another client holds it. To the
+    gateway it answers busy at once: the write still gets its 3 of 5, the
+    membership keeps node-1 alive (busy is an answer), node-1 goes on serving
+    the connection it has, and once that one goes there is room again.
+    """
+    harness = TcpHarness(tmp_path, count=5)
+    busy = harness.nodes[0]
+    holder = TcpNodeGateway(harness.cluster)
+    try:
+        harness.set_down(busy)
+        address = harness.cluster.address_of(busy)
+        service = ServiceNode(
+            busy.value, str(tmp_path), crypto=FakeCrypto(), purge_interval_ms=None
+        )
+        harness.servers[busy] = NodeServer(
+            service, harness.cluster, address.host, address.port, max_connections=1
+        )
+        assert holder.ping([busy], TIMEOUT_MS)[0].ok  # takes the only connection
+
+        [reply] = harness.gateway.ping([busy], TIMEOUT_MS)
+        assert not reply.ok and reply.refused
+        assert reply.error is not None and reply.error.startswith("node_error:busy")
+
+        clock = SystemClock()
+        membership = MembershipService(clock)
+        client = QuorumClient(harness.gateway, membership, FakeCrypto(), clock)
+        assert client.deposit(make_outgoing().envelope).accepted
+        assert busy not in client.refresh_membership()  # not ok...
+        assert membership.get_state(busy) is NodeState.ALIVE  # ...but alive
+
+        assert holder.ping([busy], TIMEOUT_MS)[0].ok  # it goes on serving
+        holder.close()
+        assert eventually(lambda: harness.gateway.ping([busy], TIMEOUT_MS)[0].ok)
+    finally:
+        holder.close()
         harness.close()
 
 

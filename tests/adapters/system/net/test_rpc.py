@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import socket
 import threading
 import time
@@ -39,6 +40,7 @@ from source.domain.node_replies import (
     ErrorKind,
     NodeError,
 )
+from tests.support.logs import has_event
 
 
 # ============================== helpers ==============================
@@ -654,9 +656,13 @@ def test_a_request_too_big_for_a_frame_is_a_bug_of_the_caller(
     assert methods.runs == {"echo": 2}
 
 
-def test_a_server_needs_a_worker() -> None:
+@pytest.mark.parametrize(
+    "limits",
+    [{"workers": 0}, {"max_connections": 0}, {"max_queued": 0}],
+)
+def test_a_server_needs_a_worker_and_room_for_one(limits: dict[str, int]) -> None:
     with pytest.raises(ValueError):
-        RpcServer("127.0.0.1", 0, {}, workers=0)
+        RpcServer("127.0.0.1", 0, {}, **limits)
 
 
 # ============================ connections ============================
@@ -762,3 +768,178 @@ def test_a_request_that_cannot_be_sent_drops_the_connection(
 def test_a_response_id_must_be_a_request_id() -> None:
     with pytest.raises(ValueError, match="id"):
         Response("short", result=b"")
+
+
+# ============================ overload (D16) ============================
+BUSY = NodeError.of(ErrorCode.BUSY)
+
+
+def eventually(check: Callable[[], bool], within: float = 3.0) -> None:
+    limit = time.monotonic() + within
+    while not check():
+        assert time.monotonic() < limit, "it never happened"
+        time.sleep(0.02)
+
+
+def test_a_connection_over_the_limit_is_told_busy_and_the_others_go_on(
+    methods: Methods,
+) -> None:
+    """Acceptance criterion, connections: busy, and it goes on."""
+    with (
+        RpcServer("127.0.0.1", 0, methods.table(), max_connections=2) as srv,
+        RpcClient() as first,
+        RpcClient() as second,
+        RpcClient() as third,
+    ):
+        address = endpoint_of(srv)
+        assert first.call(address, "echo", b"1", 1000).ok
+        assert second.call(address, "echo", b"2", 1000).ok
+
+        outcome, took = timed(lambda: third.call(address, "echo", b"3", 1000))
+        assert outcome.error == BUSY
+        assert outcome.answered and not outcome.ok  # alive, not counted
+        assert took < 0.5  # at once: no queue with no end
+        assert methods.runs["echo"] == 2  # never run
+
+        # It goes on serving the connections it has...
+        assert first.call(address, "echo", b"1 again", 1000).result == b"1 again"
+        assert second.call(address, "echo", b"2 again", 1000).result == b"2 again"
+        # ...and once one goes, there is room for another.
+        first.close()
+        eventually(lambda: third.call(address, "echo", b"3", 1000).ok)
+
+
+def test_a_connection_turned_away_is_busy_never_unreachable(
+    methods: Methods,
+) -> None:
+    """The server may say busy and close before the request is even sent.
+
+    The call still ends busy: a busy node must never look like a dead one.
+    Many rounds, because which comes first depends on the threads.
+    """
+    with (
+        RpcServer("127.0.0.1", 0, methods.table(), max_connections=1) as srv,
+        RpcClient() as holder,
+    ):
+        address = endpoint_of(srv)
+        assert holder.call(address, "echo", b"", 1000).ok
+        for _ in range(50):
+            with RpcClient() as other:
+                assert other.call(address, "echo", b"", 1000).error == BUSY
+
+
+def test_a_request_over_the_queue_limit_is_busy_and_its_connection_goes_on(
+    methods: Methods, client: RpcClient
+) -> None:
+    """Acceptance criterion, queue: busy at once, same connection."""
+    with RpcServer("127.0.0.1", 0, methods.table(), workers=1, max_queued=1) as srv:
+        address = endpoint_of(srv)
+        running = threading.Thread(
+            target=client.call, args=(address, "sleep", b"300", 2000)
+        )
+        running.start()
+        time.sleep(0.05)  # the only worker runs it
+        waiting = threading.Thread(
+            target=client.call, args=(address, "sleep", b"1", 2000)
+        )
+        waiting.start()
+        time.sleep(0.05)  # it waits for the worker: the queue is full
+        connection = client._connections[address]
+
+        outcome, took = timed(lambda: client.call(address, "echo", b"x", 2000))
+        assert outcome.error == BUSY
+        assert took < 0.2  # it did not wait for the worker
+        running.join()
+        waiting.join()
+        assert methods.runs.get("echo", 0) == 0
+        assert methods.runs["sleep"] == 2  # the queued one ran after all
+
+        assert client.call(address, "echo", b"now", 1000).result == b"now"
+        assert client._connections[address] is connection  # it went on
+
+
+def test_busy_said_before_a_call_registered_ends_that_call_busy(
+    client: RpcClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The connection ended busy before the call could even wait on it."""
+
+    def handle(sock: socket.socket) -> None:
+        write_frame(sock, Response(None, error=BUSY).to_bytes())
+
+    peer = RawServer(handle)
+    connection = client._connection(peer.endpoint, time.monotonic() + 2)
+    eventually(lambda: connection.closed)
+    monkeypatch.setattr(client, "_connection", lambda *_: connection)
+    assert client.call(peer.endpoint, "ping", b"", 1000).error == BUSY
+    peer.join()
+
+
+def test_a_request_that_cannot_be_sent_gets_the_servers_last_word(
+    client: RpcClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The send fails because the server closed after saying busy."""
+    said = threading.Event()
+
+    def handle(sock: socket.socket) -> None:
+        said.wait(2)
+        write_frame(sock, Response(None, error=BUSY).to_bytes())
+
+    def broken(*_: Any, **__: Any) -> None:
+        said.set()  # meanwhile the server says busy and closes
+        raise BrokenPipeError
+
+    peer = RawServer(handle)
+    monkeypatch.setattr(rpc, "write_frame", broken)
+    assert client.call(peer.endpoint, "ping", b"", 1000).error == BUSY
+    peer.join()
+
+
+def test_a_request_that_cannot_be_sent_without_a_last_word_is_unreachable(
+    client: RpcClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No last word comes: unreachable, after a short wait, not the deadline."""
+
+    def broken(*_: Any, **__: Any) -> None:
+        raise BrokenPipeError
+
+    peer = RawServer(lambda sock: read_frame(sock, idle_timeout=2))
+    monkeypatch.setattr(rpc, "write_frame", broken)
+    outcome, took = timed(lambda: client.call(peer.endpoint, "ping", b"", 3000))
+    assert outcome.failure == UNREACHABLE
+    assert took < rpc.LAST_WORD_S + 0.5
+    client.close()  # the peer then sees the connection end
+    peer.join()
+
+
+def test_a_connection_turned_away_is_logged(
+    methods: Methods, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING, logger="p08")
+    with (
+        RpcServer("127.0.0.1", 0, methods.table(), max_connections=1) as srv,
+        RpcClient() as holder,
+        RpcClient() as other,
+    ):
+        address = endpoint_of(srv)
+        assert holder.call(address, "echo", b"", 1000).ok
+        assert other.call(address, "echo", b"", 1000).error == BUSY
+    assert has_event(caplog, "rpc.busy", reason="connections")
+
+
+def test_a_request_over_the_queue_limit_is_logged(
+    methods: Methods, client: RpcClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING, logger="p08")
+    with RpcServer("127.0.0.1", 0, methods.table(), workers=1, max_queued=1) as srv:
+        address = endpoint_of(srv)
+        calls = [
+            threading.Thread(target=client.call, args=(address, "sleep", b"200", 2000))
+            for _ in range(2)
+        ]
+        for each in calls:
+            each.start()
+            time.sleep(0.05)
+        assert client.call(address, "echo", b"", 2000).error == BUSY
+        for each in calls:
+            each.join()
+    assert has_event(caplog, "rpc.busy", reason="queue", method="echo")

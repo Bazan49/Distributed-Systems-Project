@@ -26,6 +26,17 @@ Server (``RpcServer``)
 - An idle connection is closed: no call of it in progress, and nothing for
   ``idle_timeout`` (30 s) since its last request or its last answer. A call
   that runs longer than that keeps its connection open until it answers.
+- Overload has two limits, and past each the server answers
+  ``node_error``/``busy`` at once instead of making the client wait in a
+  queue with no end. It goes on serving everyone else:
+
+  * ``max_connections`` open at once: one more gets ``busy`` with
+    ``id: null`` and is closed, before any of its requests is read.
+  * ``max_queued`` requests waiting for a worker: one more gets ``busy``
+    with its own ``id``, and its connection goes on.
+
+  ``busy`` is an answer: the node is alive (membership), but it does not
+  count for a quorum. Whether to try again later is decided above.
 
 Client (``RpcClient``)
 ======================
@@ -45,6 +56,9 @@ Client (``RpcClient``)
   ignored.
 - Nothing is ever retried here (D11): a repeated call is a decision of the
   layer above, with a new request.
+- A connection the server closes with a last word for it (``busy`` with
+  ``id: null``) ends every call on it with that word, even a call that had
+  not been sent yet: a busy node must never look like a dead one.
 
 What a call can end in (``Outcome``), section 5 of the spec:
 
@@ -115,6 +129,15 @@ REQUEST_ID_BYTES = 16  # 22 characters in base64url
 # server closes it (IDLE_TIMEOUT_S). Both count from the last request or
 # answer, so a new request never races against that close.
 CLIENT_IDLE_S = IDLE_TIMEOUT_S * 2 / 3
+# Overload limits of a server (D16), past which it answers busy.
+MAX_CONNECTIONS = 128  # open at once
+MAX_QUEUED = 256  # requests waiting for a worker
+# How long the accept thread tries to tell a connection it turns away that
+# the server is busy: the answer is tiny and fits in the socket's buffer.
+BUSY_WRITE_TIMEOUT_S = 1.0
+# A call whose request could not be sent because the server closed waits
+# this long for the server's last word (busy) before calling it unreachable.
+LAST_WORD_S = 0.5
 
 
 # ============================ the messages ============================
@@ -369,6 +392,9 @@ class _Job:
 class RpcServer:
     """Serve ``methods`` on ``host:port`` with a pool of worker threads.
 
+    At most ``max_connections`` connections open and ``max_queued`` requests
+    waiting for a worker; past either, the server answers ``busy`` (D16).
+
     ``port=0`` picks a free port; ``address`` gives the one in use. Binding to
     ``0.0.0.0`` is allowed here (to listen on every interface), even though
     nobody can connect to that address.
@@ -381,11 +407,18 @@ class RpcServer:
         methods: Mapping[str, Method],
         workers: int = 8,
         idle_timeout: float = IDLE_TIMEOUT_S,
+        max_connections: int = MAX_CONNECTIONS,
+        max_queued: int = MAX_QUEUED,
     ) -> None:
         if workers < 1:
             raise ValueError("at least one worker")
+        if max_connections < 1 or max_queued < 1:
+            raise ValueError("the overload limits must be at least 1")
         self._methods = dict(methods)
         self._idle_timeout = idle_timeout
+        self._max_connections = max_connections
+        self._max_queued = max_queued
+        self._queued = 0  # requests in _jobs that no worker has taken yet
         self._listener = socket.create_server((host, port))
         self._listener.settimeout(0.2)  # how often the accept loop looks at _stop
         self._jobs: queue.Queue[_Job | None] = queue.Queue()
@@ -441,12 +474,19 @@ class RpcServer:
                 continue
             except OSError:  # the listener was closed
                 return
-            connection = _ServerConnection(sock, peer)
             with self._lock:
                 if self._stop.is_set():
-                    connection.close()
+                    _close_socket(sock)
                     return
-                self._connections.add(connection)
+                full = len(self._connections) >= self._max_connections
+                if not full:
+                    connection = _ServerConnection(sock, peer)
+                    self._connections.add(connection)
+            if full:
+                # Outside the lock: telling it may take a moment.
+                log.warning("rpc.busy", reason="connections", peer=peer)
+                _turn_away(sock)
+                continue
             threading.Thread(
                 target=self._serve, args=(connection,), name="rpc-conn", daemon=True
             ).start()
@@ -481,18 +521,39 @@ class RpcServer:
                     continue
                 limit = arrival + request.deadline_ms / 1000
                 connection.activity(calls=+1)  # ends in _work, answered or not
-                self._jobs.put(_Job(connection, request, limit))
+                if not self._enqueue(_Job(connection, request, limit)):
+                    log.warning(
+                        "rpc.busy",
+                        reason="queue",
+                        peer=connection.peer,
+                        method=request.method,
+                    )
+                    connection.send(
+                        Response(request.id, error=NodeError.of(ErrorCode.BUSY))
+                    )
+                    connection.activity(calls=-1)
         finally:
             connection.close()
             with self._lock:
                 self._connections.discard(connection)
 
     # ---- the work ----
+    def _enqueue(self, job: _Job) -> bool:
+        """Queue ``job`` for a worker, unless ``max_queued`` already wait."""
+        with self._lock:
+            if self._queued >= self._max_queued:
+                return False
+            self._queued += 1
+        self._jobs.put(job)
+        return True
+
     def _work(self) -> None:
         while True:
             job = self._jobs.get()
             if job is None:
                 return
+            with self._lock:
+                self._queued -= 1
             try:
                 if time.monotonic() > job.limit:
                     log.debug(
@@ -527,6 +588,24 @@ class RpcServer:
         return response
 
 
+def _turn_away(sock: socket.socket) -> None:
+    """Tell a connection over the limit that the server is busy, and close it.
+
+    The answer has ``id: null``: it is about the connection, not a request,
+    and no request of it is read.
+    """
+    busy = Response(None, error=NodeError.of(ErrorCode.BUSY))
+    with contextlib.suppress(FrameError, OSError):
+        write_frame(sock, busy.to_bytes(), timeout=BUSY_WRITE_TIMEOUT_S)
+    _close_socket(sock)
+
+
+def _close_socket(sock: socket.socket) -> None:
+    with contextlib.suppress(OSError):
+        sock.shutdown(socket.SHUT_RDWR)
+    sock.close()
+
+
 def _malformed(request_id: str | None, message: str) -> Response:
     return Response(request_id, error=NodeError.of(ErrorCode.MALFORMED, message))
 
@@ -552,6 +631,8 @@ class _ClientConnection:
         self.lock = threading.Lock()
         self.waiting: dict[str, _Waiting] = {}
         self.closed = False
+        # How it ended: what a call that comes too late for it gets.
+        self.ended = UNREACHABLE_OUTCOME
         self.last_used = time.monotonic()
         threading.Thread(target=self._read, name="rpc-client", daemon=True).start()
 
@@ -563,6 +644,11 @@ class _ClientConnection:
             return not self.closed and not idle
 
     def expect(self, request_id: str) -> _Waiting:
+        """Register a call; raises ``ConnectionError`` if it already ended.
+
+        Then ``ended`` says how: e.g. the server said busy before this call
+        could even be sent.
+        """
         with self.lock:
             if self.closed:
                 raise ConnectionError("the connection is closed")
@@ -612,8 +698,15 @@ class _ClientConnection:
             self.close(failure)
 
     def close(self, outcome: Outcome = UNREACHABLE_OUTCOME) -> None:
-        """Close; every call still waiting ends with ``outcome``."""
+        """Close; every call still waiting ends with ``outcome``.
+
+        The first close decides ``ended``; a later one changes nothing.
+        """
         with self.lock:
+            if not self.closed:
+                self.ended = outcome
+            else:
+                outcome = self.ended
             self.closed = True
             waiting, self.waiting = self.waiting, {}
         with contextlib.suppress(OSError):
@@ -748,18 +841,24 @@ class RpcClient:
         try:
             waiting = connection.expect(request.id)
         except ConnectionError:
-            return UNREACHABLE_OUTCOME
+            self._drop(connection)
+            return connection.ended  # e.g. busy, said before this call was sent
         try:
             try:
                 with connection.write_lock:
                     write_frame(connection.writer, data, timeout=left_ms / 1000)
             except (FrameError, OSError) as exc:
-                # Part of a frame may have left: the stream is out of step.
+                if isinstance(exc, FrameTimeout):
+                    # Part of a frame may have left: the stream is out of step.
+                    connection.close()
+                    self._drop(connection)
+                    return TIMEOUT_OUTCOME
+                # The server closed. Its reader may still be reading the
+                # server's last word (busy), which then ends this call.
+                waiting.done.wait(min(max(deadline - time.monotonic(), 0), LAST_WORD_S))
                 connection.close()
                 self._drop(connection)
-                if isinstance(exc, FrameTimeout):
-                    return TIMEOUT_OUTCOME
-                return UNREACHABLE_OUTCOME
+                return waiting.outcome or UNREACHABLE_OUTCOME
             waiting.done.wait(max(deadline - time.monotonic(), 0))
         finally:
             # Whatever happened, it stops waiting: an answer for it will be
