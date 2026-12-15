@@ -20,6 +20,7 @@ have been done.
 
 from __future__ import annotations
 
+import math
 import time
 from typing import Any
 
@@ -179,7 +180,9 @@ class TcpRemoteClient:
         """
         deadline = time.monotonic() + max(timeout_s, 0.0)
         while True:
-            left_ms = max(int((deadline - time.monotonic()) * 1000), 0)
+            # Rounded UP: the last call must cover what is left, or the
+            # whole wait would end up to 1 ms before the time asked for.
+            left_ms = max(math.ceil((deadline - time.monotonic()) * 1000), 0)
             wait_ms = min(left_ms, MAX_WAIT_MS)
             version: int = self._call(
                 "wait_for_change", after, wait_ms, timeout_ms=wait_ms + ANSWER_MARGIN_MS
