@@ -16,8 +16,13 @@ momento en que ocurre cada evento:
 | Interfaz de un usuario | `logs/cli-<dispositivo>.jsonl` |
 | Lanzador de la Fase 2 (`launcher.py`) | `logs/launcher.jsonl` |
 
-Las ejecuciones se añaden al final del archivo, y cada una lleva su propio
-identificador (`run`). Los experimentos guardan sus registros aparte, en
+Las ejecuciones se añaden al final del archivo. Cada una lleva su **número de
+arranque** (`boot`: 1, 2, 3…) y un identificador aleatorio (`run`). El último
+número de arranque de cada proceso se guarda junto a su registro, en
+`logs/<proceso>.boot`, así que un nodo que Docker reinicia escribe `boot: 2`
+aunque sea el mismo contenedor. Si ese archivo se pierde o se
+estropea, la cuenta vuelve a empezar en 1 (y se avisa con
+`logging.boot_unreadable` si estaba estropeado). Los experimentos guardan sus registros aparte, en
 `experiments/results/<experimento>/trace/`. Por defecto se registran los
 eventos de nivel `INFO` o superior; con la variable de entorno
 `P08_LOG_LEVEL=DEBUG` se registran todos.
@@ -36,6 +41,9 @@ python -m tools.logview logs/*.jsonl --level WARNING
 python -m tools.logview logs/*.jsonl --event delivery.
 python -m tools.logview logs/*.jsonl --who node-2
 
+# Solo el segundo arranque de node-2 (después de un reinicio)
+python -m tools.logview logs/*.jsonl --who node-2#2
+
 # En vivo, mientras el sistema funciona
 tail -f logs/*.jsonl | python -m tools.logview
 ```
@@ -43,7 +51,7 @@ tail -f logs/*.jsonl | python -m tools.logview
 ## Formato de un evento
 
 ```json
-{"ts":"2026-11-30T16:41:16.126Z","level":"INFO","logger":"p08.delivery","event":"delivery.mailbox_accepted","pid":13533,"process":"client-sender","run":"544112e6","device":"sender","msg":"d149e05feb919059ca8fa91db46af137","seq":14,"attempt":1}
+{"ts":"2026-11-30T16:41:16.126Z","level":"INFO","logger":"p08.delivery","event":"delivery.mailbox_accepted","pid":13533,"process":"client-sender","boot":3,"run":"544112e6","device":"sender","msg":"d149e05feb919059ca8fa91db46af137","seq":14,"attempt":1}
 ```
 
 | Campo | Contenido |
@@ -51,7 +59,7 @@ tail -f logs/*.jsonl | python -m tools.logview
 | `ts` | Hora UTC, con milisegundos |
 | `level` | `DEBUG`, `INFO`, `WARNING` o `ERROR` |
 | `event` | Nombre del evento (ver el catálogo) |
-| `process`, `run`, `pid` | Proceso que lo emite, ejecución y proceso del sistema operativo. Un `pid` nuevo con el mismo `process` indica que el proceso se reinició |
+| `process`, `boot`, `run`, `pid` | Proceso que lo emite, su número de arranque, identificador de la ejecución y proceso del sistema operativo. Un `boot` mayor con el mismo `process` indica que el proceso se reinició; `logview` lo muestra junto al nombre: `node-2#1`, `node-2#2` |
 | `device` / `node` | Dispositivo o nodo que lo emite |
 | `msg` | Identificador completo del mensaje: permite seguirlo entre procesos |
 | `peer`, `user`, `conv` | Usuario o conversación, acortados a 8 caracteres |
@@ -140,7 +148,8 @@ como `[redacted]`.
 
 | Evento | Nivel | Significado |
 |---|---|---|
-| `logging.configured` | INFO | El proceso empieza a registrar |
+| `logging.configured` | INFO | El proceso empieza a registrar: es el primer evento de cada arranque |
+| `logging.boot_unreadable` | WARNING | El archivo `<proceso>.boot` no tenía un número de arranque válido: la cuenta vuelve a empezar en 1 |
 | `direct.listening` / `direct.stopped` | INFO | El buzón de entrada de un usuario se abre o se cierra |
 | `direct.unreachable` / `direct.not_settled` | DEBUG | Un envío directo no llega o no se confirma: el mensaje va a los buzones |
 | `direct.rejected` | WARNING | El buzón de entrada rechaza un envío |

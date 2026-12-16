@@ -37,6 +37,7 @@ from source.domain.node_id import NodeId
 from source.domain.node_replies import DEPOSIT, LIST_NODES, PING, reply_from_result
 from source.domain.records import PutOutcome
 from tests.contracts.mailbox_store_contract import make_envelope
+from tools import logview
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -297,3 +298,23 @@ def test_a_node_started_again_keeps_its_data(config_file: Path) -> None:
     second.ready_line()
     assert ask(port, DEPOSIT, envelope.to_bytes()).value is PutOutcome.ALREADY_PRESENT
     assert second.stop() == EXIT_OK
+
+
+def test_logview_tells_two_boots_of_the_same_node_apart(
+    config_file: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A restart shows in logview."""
+    for _ in range(2):
+        node = NodeProcess(config_file, "node-1")
+        node.ready_line()
+        assert node.stop() == EXIT_OK
+    log = (load_cluster_config(config_file).log_dir or Path()) / "node-1.jsonl"
+
+    assert logview.main([str(log), "--event", "node.listening"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split()[2] for line in lines] == ["node-1#1", "node-1#2"]
+
+    assert logview.main([str(log), "--who", "node-1#2"]) == 0
+    second = capsys.readouterr().out.splitlines()
+    assert second and all(line.split()[2] == "node-1#2" for line in second)
+    assert any("node.stopped" in line for line in second)
