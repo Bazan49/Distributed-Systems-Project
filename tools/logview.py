@@ -13,6 +13,13 @@
     python tools/logview.py logs/*.jsonl --level WARNING
     python tools/logview.py logs/*.jsonl --event delivery. --event receive.
 
+    # only the second boot of node-1 (after a restart)
+    python tools/logview.py logs/*.jsonl --who node-1#2
+
+Who wrote each line goes with its boot number: ``node-1#1`` and ``node-1#2``
+are two boots of the same node, so a restart shows. Logs without a
+boot number (older ones) show just the name.
+
 Lines that are not valid JSON are shown as they are, so nothing is hidden.
 Standard library only; see docs/logging.md.
 """
@@ -27,7 +34,18 @@ from pathlib import Path
 
 LEVELS = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
 # Shown in fixed columns, or not at all.
-_HIDDEN = {"ts", "level", "logger", "event", "pid", "process", "run", "client", "node"}
+_HIDDEN = {
+    "ts",
+    "level",
+    "logger",
+    "event",
+    "pid",
+    "process",
+    "boot",
+    "run",
+    "client",
+    "node",
+}
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -48,7 +66,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--level", default="DEBUG", choices=list(LEVELS), help="minimum level"
     )
     parser.add_argument(
-        "--who", help="only events of this client id or node (a prefix is enough)"
+        "--who",
+        help="only events of this client id or node, e.g. node-1, or of one "
+        "of its boots, e.g. node-1#2 (a prefix is enough)",
     )
     return parser.parse_args(argv)
 
@@ -75,7 +95,7 @@ def keep(event: dict[str, object], args: argparse.Namespace) -> bool:
         str(event.get("event", "")).startswith(e) for e in args.event
     ):
         return False
-    return not (args.who and not _who(event, "").startswith(args.who))
+    return not (args.who and not _tag(event, "").startswith(args.who))
 
 
 def render(event: dict[str, object]) -> str:
@@ -87,7 +107,15 @@ def render(event: dict[str, object]) -> str:
         for k, v in event.items()
         if k not in _HIDDEN or (k == "node" and str(v) != who)  # a node it talks about
     )
-    return f"{time} {level:<4} {who:<10} {event.get('event', '')}  {fields}".rstrip()
+    tag = _tag(event, "-")
+    return f"{time} {level:<4} {tag:<10} {event.get('event', '')}  {fields}".rstrip()
+
+
+def _tag(event: dict[str, object], default: str) -> str:
+    """Who emitted the event and in which boot: ``node-1#2``."""
+    who = _who(event, default)
+    boot = event.get("boot")
+    return f"{who}#{boot}" if boot is not None else who
 
 
 def _who(event: dict[str, object], default: str) -> str:

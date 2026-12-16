@@ -13,8 +13,16 @@ Call ``configure_logging`` ONCE, at the start of every process:
 
 Nothing is written to the console: the console belongs to the users. Each
 record is written and flushed at once, so the file can be followed live
-(``tail -f logs/client-alice.jsonl``). Runs append to the same file; each run gets
-its own ``run`` id so they can be told apart.
+(``tail -f logs/client-alice.jsonl``). Runs append to the same file, and
+two fields of every event tell them apart:
+
+* ``boot``: the boot number of the process, 1 the first time it starts with
+  this log folder, then 2, 3... So a node restarted by Docker writes
+  ``boot: 2`` and ``logview`` shows it as ``node-1#2``. The last one is kept
+  in ``<log_dir>/<process>.boot``, next to the log: the folder is the one
+  thing a process keeps across restarts in every setting (a Docker volume,
+  a local folder, the shared folder of the Ray actors).
+* ``run``: a random id of the run, unique even across log folders.
 
 The folder comes from the argument, else from ``P08_LOG_DIR``, else
 ``logs`` in the current directory. The level comes from the argument, else
@@ -40,6 +48,7 @@ from source.adapters.system.json_logs import JsonLinesFormatter
 from source.application.observability import get_logger, set_process_context
 
 __all__ = [
+    "BOOT_SUFFIX",
     "DEFAULT_LOG_DIR",
     "DIR_ENV_VAR",
     "LEVELS",
@@ -52,6 +61,7 @@ DEFAULT_LOG_DIR = Path("logs")
 LEVEL_ENV_VAR = "P08_LOG_LEVEL"
 DIR_ENV_VAR = "P08_LOG_DIR"
 LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+BOOT_SUFFIX = ".boot"  # <log_dir>/<process>.boot keeps the last boot number
 
 # Third-party loggers that would otherwise flood the file.
 _QUIET = ("ray", "asyncio", "urllib3", "grpc")
@@ -109,9 +119,39 @@ def configure_logging(
         logging.getLogger(name).setLevel(logging.WARNING)
     logging.captureWarnings(True)
 
-    set_process_context(process=process, run=secrets.token_hex(4), **context)
+    boot, unreadable = _next_boot(folder / f"{process}{BOOT_SUFFIX}")
+    set_process_context(process=process, boot=boot, run=secrets.token_hex(4), **context)
+    if unreadable:
+        log.warning("logging.boot_unreadable", file=f"{process}{BOOT_SUFFIX}")
     log.info("logging.configured", log_level=chosen, file=str(path))
     return path
+
+
+def _next_boot(path: Path) -> tuple[int, bool]:
+    """Count one more boot in ``path``; return it and whether ``path`` was unreadable.
+
+    A missing file is the first boot. A file that is not a boot number
+    (damaged, edited by hand) starts again at 1, and the caller says so in
+    the log. The new number replaces the file in one step (``os.replace``),
+    so a crash while writing never leaves it half written.
+
+    Raises:
+        OSError: the folder cannot be written (like the log file itself).
+    """
+    try:
+        text = path.read_text(encoding="ascii").strip()
+    except FileNotFoundError:
+        last, unreadable = 0, False
+    except (OSError, UnicodeDecodeError):
+        last, unreadable = 0, True
+    else:
+        last = int(text) if text.isdigit() else 0
+        unreadable = not text.isdigit()
+    boot = last + 1
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(f"{boot}\n", encoding="ascii")
+    os.replace(temporary, path)
+    return boot, unreadable
 
 
 @dataclass(frozen=True)

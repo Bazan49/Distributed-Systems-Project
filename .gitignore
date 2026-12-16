@@ -237,3 +237,6 @@ logs/
 *.jsonl
 # ...except the traces of the experiments: they are their evidence
 !experiments/results/**/*.jsonl
+# The boot number of each process (logs/<process>.boot): a counter, not evidence
+*.boot
+*.boot.tmp

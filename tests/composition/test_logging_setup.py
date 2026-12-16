@@ -11,6 +11,7 @@ import pytest
 
 from source.application.observability import get_logger, log_context
 from source.composition.logging_setup import (
+    BOOT_SUFFIX,
     DIR_ENV_VAR,
     LEVEL_ENV_VAR,
     LogSetup,
@@ -63,6 +64,82 @@ def test_runs_append_and_are_told_apart_by_their_run_id(tmp_path: Path) -> None:
 
     runs = [line["run"] for line in read(path) if line["event"] == "logging.configured"]
     assert len(runs) == 2 and runs[0] != runs[1]
+
+
+def boots(path: Path) -> list[object]:
+    return [
+        line["boot"] for line in read(path) if line["event"] == "logging.configured"
+    ]
+
+
+def test_each_boot_of_a_process_gets_the_next_number(tmp_path: Path) -> None:
+    """A restarted process writes a new boot number on every event."""
+    path = configure_logging(process="node-1", log_dir=tmp_path)
+    get_logger("x").info("before")
+    configure_logging(process="node-1", log_dir=tmp_path)
+    get_logger("x").info("after")
+
+    assert boots(path) == [1, 2]
+    by_event = {line["event"]: line["boot"] for line in read(path)}
+    assert (by_event["before"], by_event["after"]) == (1, 2)
+    assert (tmp_path / f"node-1{BOOT_SUFFIX}").read_text() == "2\n"
+
+
+def test_each_process_counts_its_own_boots(tmp_path: Path) -> None:
+    configure_logging(process="node-1", log_dir=tmp_path)
+    configure_logging(process="node-1", log_dir=tmp_path)
+    other = configure_logging(process="node-2", log_dir=tmp_path)
+
+    assert boots(other) == [1]
+
+
+def test_the_boot_number_survives_the_log_being_rotated(tmp_path: Path) -> None:
+    """It is kept in its own file: deleting the log does not start it again."""
+    path = configure_logging(process="node-1", log_dir=tmp_path)
+    logging.getLogger().handlers[0].close()
+    path.unlink()
+
+    configure_logging(process="node-1", log_dir=tmp_path)
+
+    assert boots(path) == [2]
+
+
+@pytest.mark.parametrize("content", [b"", b"two\n", b"-3\n", b"\xff\xfe"])
+def test_an_unreadable_boot_file_starts_again_at_one_and_says_so(
+    tmp_path: Path, content: bytes
+) -> None:
+    (tmp_path / f"node-1{BOOT_SUFFIX}").write_bytes(content)
+
+    path = configure_logging(process="node-1", log_dir=tmp_path)
+
+    lines = read(path)
+    assert boots(path) == [1]
+    assert [line["event"] for line in lines][:1] == ["logging.boot_unreadable"]
+    assert lines[0]["level"] == "WARNING" and lines[0]["boot"] == 1
+
+
+def test_a_boot_file_that_cannot_be_read_starts_again_at_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_: object, **__: object) -> str:
+        raise PermissionError("no")
+
+    monkeypatch.setattr(Path, "read_text", refuse)
+    configure_logging(process="node-1", log_dir=tmp_path)
+    monkeypatch.undo()
+
+    assert boots(tmp_path / "node-1.jsonl") == [1]
+    assert (tmp_path / f"node-1{BOOT_SUFFIX}").read_text() == "1\n"
+
+
+def test_no_temporary_file_is_left_behind(tmp_path: Path) -> None:
+    configure_logging(process="node-1", log_dir=tmp_path)
+    configure_logging(process="node-1", log_dir=tmp_path)
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        f"node-1{BOOT_SUFFIX}",
+        "node-1.jsonl",
+    ]
 
 
 def test_configuring_again_does_not_duplicate_lines(tmp_path: Path) -> None:
