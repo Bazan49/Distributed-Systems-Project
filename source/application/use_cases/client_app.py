@@ -534,7 +534,12 @@ class ClientApp:
         #    delivery sends through both.
         peers = self._peers_for(identity.user_id)
         directory = DirectoryClient(
-            identity, self._quorum, self._crypto, self._clock, self._presence_policy
+            identity,
+            self._quorum,
+            self._crypto,
+            self._clock,
+            self._presence_policy,
+            self._rng,
         )
         delivery = DeliveryService(
             self._store,
