@@ -28,6 +28,12 @@ The periodic work of a connected client lives in ``tick()``, in this order:
 interval of ``ClientPolicy``; steps 2, 4 and 5 do nothing when nothing is due.
 The caller decides the cadence (a CLI loop, a Ray actor timer, a test).
 
+Step 1 waits for every node, up to the deadline, so one node that does not
+answer makes it last the whole deadline. ``tick`` is therefore three public
+steps: ``membership_due``, ``ping_nodes`` and ``finish_tick``. A caller that
+serialises the calls with a lock can call them itself and release the lock
+during ``ping_nodes``, so that the other calls do not wait for the ping.
+
 Direct envelopes from peers arrive through ``receive_direct``: the peer
 transport is told to call it on login. An envelope is confirmed to its sender
 only if it was settled, with an acknowledgement signed by the user
@@ -40,7 +46,9 @@ messages), or a sent message changed state (delivered, accepted by the
 mailboxes, expired). Never for a tick that changed nothing, so an
 interface can wait for them instead of polling.
 
-Not thread-safe: the caller serialises calls (``ClientHost`` holds one lock).
+Not thread-safe: the caller serialises the calls (for example, with a lock).
+The one exception is ``ping_nodes``: it only waits for the network and
+changes nothing, so it may run while another call is in progress.
 It depends only on ports, the other use cases and the domain: no Ray, no SQLite.
 """
 
@@ -97,6 +105,7 @@ from source.domain.mailbox_access import (
 from source.domain.messages import OutgoingMessage, ReceivedMessage
 from source.domain.ordering import OrderingPolicy
 from source.domain.outgoing_status import OutgoingStatus
+from source.domain.records import NodeReply
 
 __all__ = [
     "ChangeListener",
@@ -487,8 +496,42 @@ class ClientApp:
             NotLoggedInError: nobody is logged in.
             StoreError: the local store failed; nothing unsafe was confirmed.
         """
+        self._require_session()
+        pings = self.ping_nodes() if self.membership_due() else None
+        return self.finish_tick(pings)
+
+    def membership_due(self) -> bool:
+        """Is it time to ping the nodes? If so, it counts as done from now on.
+
+        For a caller that pings outside its lock (see ``ping_nodes``): since
+        it is marked done at once, two callers never both get True.
+        """
+        return self._due("membership", self._policy.membership_refresh_ms)
+
+    def ping_nodes(self) -> list[NodeReply[None]]:
+        """Ping every node and return the replies, for ``finish_tick``.
+
+        Thread-safe, unlike the rest of the client: it only waits for the
+        network (up to the deadline, for nodes that do not answer) and
+        changes nothing, so it may run while another call is in progress.
+        """
+        return self._quorum.ping_all()
+
+    def finish_tick(self, pings: Sequence[NodeReply[None]] | None) -> TickReport:
+        """The rest of a ``tick``, after its ping (or without one).
+
+        ``pings`` are the replies of ``ping_nodes`` if it was due in this
+        round (``membership_due`` said so), or None. It notes them, then does
+        steps 2 to 5. It never pings by itself, so a caller with a lock can
+        ping outside it.
+
+        Raises:
+            NotLoggedInError: nobody is logged in.
+            StoreError: the local store failed; nothing unsafe was confirmed.
+        """
         session = self._require_session()
-        refreshed = self._refresh_membership_if_due()
+        if pings is not None:
+            self._quorum.observe_pings(pings)
         attempt = session.directory.renew_if_due()
         collected = (
             self._collect(session)
@@ -498,7 +541,7 @@ class ClientApp:
         gaps = tuple(self._receiver.expire_gaps(session.identity))
         delivery = session.delivery.deliver_due()
         report = TickReport(
-            membership_refreshed=refreshed,
+            membership_refreshed=pings is not None,
             presence_published=None if attempt is None else attempt.accepted,
             collected=collected,
             gaps=gaps,
@@ -534,7 +577,12 @@ class ClientApp:
         #    delivery sends through both.
         peers = self._peers_for(identity.user_id)
         directory = DirectoryClient(
-            identity, self._quorum, self._crypto, self._clock, self._presence_policy
+            identity,
+            self._quorum,
+            self._crypto,
+            self._clock,
+            self._presence_policy,
+            self._rng,
         )
         delivery = DeliveryService(
             self._store,
@@ -561,7 +609,8 @@ class ClientApp:
         self._receiver.resume(identity)
 
         # 6. Find out which nodes are alive before talking to them.
-        self._refresh_membership_if_due()
+        if self.membership_due():
+            self._quorum.refresh_membership()
 
         # 7. Announce the presence ("online until..."), so senders try the
         #    direct path instead of the mailboxes.
@@ -591,10 +640,12 @@ class ClientApp:
 
         ``send``, ``add_contact`` and ``accept`` call it so that what the user
         just did leaves at once instead of waiting for the next ``tick``. It
-        refreshes the membership first if it is due, so the round asks live
-        nodes, and tells the listeners if some message changed state.
+        tells the listeners if some message changed state.
+
+        It never pings the nodes: it uses the membership the ticks keep up to
+        date, so what the user just did never waits for a node that does not
+        answer. Every call it makes also tells the membership who answered.
         """
-        self._refresh_membership_if_due()
         report = session.delivery.deliver_due()
         if _changes_status(report):
             self._changed()
@@ -649,17 +700,6 @@ class ClientApp:
             message_ids=message_ids,
             sign=lambda data: self._crypto.sign(identity.private_key, data),
         )
-
-    def _refresh_membership_if_due(self) -> bool:
-        """Ping every node if the last check is older than the policy says.
-
-        Returns True if it pinged. Keeping the view of live nodes fresh lets
-        reads and writes ask nodes that answer instead of waiting for dead ones.
-        """
-        if not self._due("membership", self._policy.membership_refresh_ms):
-            return False
-        self._quorum.refresh_membership()
-        return True
 
     def _due(self, task: str, interval_ms: int) -> bool:
         """True (and mark it as run) if ``task`` has not run in the last ``interval_ms``."""

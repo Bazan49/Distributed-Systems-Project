@@ -30,7 +30,7 @@ Design decisions:
   uniformly from ``[c/2, c]`` with ``c = min(cap, base * 2^(n-1))``. The
   random half spreads clients that failed together (so they do not all
   retry at the same instant when a node comes back); the fixed half
-  guarantees that the waits keep growing.
+  guarantees that the waits keep growing (``source.domain.backoff``).
 * **Per-conversation FIFO at the sender (head of line).** Only the oldest
   QUEUED message of a conversation is sent; if it fails, the later ones wait.
   Otherwise message 2 could arrive while message 1 waits for a retry, and if
@@ -77,6 +77,7 @@ from source.application.ports.crypto import CryptoPort
 from source.application.ports.local_store import LocalStorePort
 from source.application.ports.peer_transport import PeerTransportPort
 from source.application.use_cases.direct_ack import check_direct_ack
+from source.domain.backoff import Backoff
 from source.domain.canonical import is_int
 from source.domain.endpoint import Endpoint
 from source.domain.envelope import Envelope
@@ -175,13 +176,14 @@ class DeliveryPolicy:
         if self.backoff_cap_ms < self.backoff_base_ms:
             raise ValueError("backoff_cap_ms must be >= backoff_base_ms")
 
+    @property
+    def backoff(self) -> Backoff:
+        """The waits between failed deposits."""
+        return Backoff(self.backoff_base_ms, self.backoff_cap_ms)
+
     def backoff_ceiling_ms(self, failed_attempts: int) -> int:
         """The longest wait after ``failed_attempts`` (>= 1) failed attempts."""
-        if not is_int(failed_attempts) or failed_attempts < 1:
-            raise ValueError("failed_attempts must be an integer >= 1")
-        # Cap the exponent first: shifting by a huge n builds a huge integer.
-        doublings = min(failed_attempts - 1, self.backoff_cap_ms.bit_length())
-        return min(self.backoff_cap_ms, self.backoff_base_ms << doublings)
+        return self.backoff.ceiling_ms(failed_attempts)
 
 
 # results
@@ -378,8 +380,7 @@ class DeliveryService:
                 attempt=attempts,
             )
             return DeliveryOutcome.EXPIRED
-        ceiling = self._policy.backoff_ceiling_ms(attempts)
-        wait = self._rng.randint(ceiling // 2, ceiling)
+        wait = self._policy.backoff.wait_ms(attempts, self._rng)
         retry_at = self._clock.now_ms() + wait
         self._save(message, OutgoingStatus.QUEUED, attempts=attempts, retry_at=retry_at)
         log.warning(

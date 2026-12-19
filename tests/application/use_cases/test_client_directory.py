@@ -8,7 +8,9 @@ the same in-memory cluster of 3 nodes, all driven by one ``ManualClock``.
 
 from __future__ import annotations
 
+import itertools
 import logging
+import random
 
 import pytest
 
@@ -16,12 +18,14 @@ from source.adapters.memory.clock import ManualClock
 from source.adapters.memory.crypto import FakeCrypto
 from source.adapters.memory.node_gateway import InMemoryNodeGateway
 from source.application.use_cases.client_directory import (
+    DEFAULT_RETRY,
     DirectoryClient,
     PresencePolicy,
 )
 from source.application.use_cases.identity import UnlockedIdentity
 from source.application.use_cases.membership import MembershipService
 from source.application.use_cases.quorum import QuorumClient
+from source.domain.backoff import Backoff
 from source.domain.directory import public_key_of
 from source.domain.endpoint import Endpoint
 from source.domain.node_id import NodeId
@@ -33,6 +37,13 @@ NODES = [NodeId(f"node-{i}") for i in range(1, 6)]  # 5 replicas, W = 3 (D5)
 LEASE_MS = 30_000
 MARGIN_MS = 20_000  # renew when 20 s are left, i.e. 10 s after publishing
 APP_TICK_MS = 1_000
+
+
+class LongestWait(random.Random):
+    """A jitter that always draws the ceiling: the waits are exactly 1, 2, 4, 8 s."""
+
+    def randint(self, a: int, b: int) -> int:
+        return b
 
 
 class World:
@@ -52,7 +63,12 @@ class World:
             identity=make_identity(person), private_key=person.keys.private_key
         )
         return DirectoryClient(
-            me, quorum, FakeCrypto(), self.clock, PresencePolicy(LEASE_MS, MARGIN_MS)
+            me,
+            quorum,
+            FakeCrypto(),
+            self.clock,
+            PresencePolicy(LEASE_MS, MARGIN_MS),
+            LongestWait(),
         )
 
     def run_app(self, duration_ms: int, *, alice_renews: bool = True) -> int:
@@ -199,16 +215,14 @@ def test_a_failed_renewal_is_retried_until_the_nodes_come_back(
         world.gateway.set_down(node)
 
     world.run_app(LEASE_MS - MARGIN_MS)  # renewal due, but no quorum
-    failed = world.alice.renew_if_due()
-    assert failed is not None and not failed.accepted
     assert world.alice.online_until_ms == first.record.expires_at_ms  # unchanged
 
     for node in NODES:
         world.gateway.set_up(node)
-    world.run_app(APP_TICK_MS)  # the next tick retries and succeeds
+    world.run_app(DEFAULT_RETRY.cap_ms)  # within one backoff, a retry succeeds
     renewed = world.bob.resolve_contact(ALICE.user_id)
     assert renewed is not None
-    assert renewed.version > failed.record.version
+    assert renewed.version > first.record.version
     assert world.alice.online_until_ms == renewed.expires_at_ms
 
 
@@ -218,7 +232,53 @@ def test_a_failed_publish_leaves_me_offline(world: World) -> None:
     attempt = world.alice.publish()
     assert not attempt.accepted
     assert world.alice.online_until_ms is None
-    assert world.alice.renew_if_due() is not None  # still due: retried
+    assert world.alice.renew_if_due() is None  # still due, but after its wait
+    world.clock.advance(1_000)  # the first wait: 1 s
+    assert world.alice.renew_if_due() is not None  # retried
+
+
+# ================= retries: exponential backoff =================
+def attempt_times(world: World, duration_ms: int) -> list[int]:
+    """When Alice tried to publish, ticking every 500 ms for ``duration_ms``."""
+    times = []
+    for _ in range(duration_ms // 500):
+        world.clock.advance(500)
+        if world.alice.renew_if_due() is not None:
+            times.append(world.clock.monotonic_ms())
+    return times
+
+
+def gaps(times: list[int]) -> list[int]:
+    return [later - earlier for earlier, later in itertools.pairwise(times)]
+
+
+def test_failed_attempts_are_spaced_more_and_more_up_to_the_cap(world: World) -> None:
+    for node in rank_nodes(ALICE.user_id, NODES)[:3]:
+        world.gateway.set_down(node)  # no write quorum
+    times = attempt_times(world, 40_000)
+    assert gaps(times) == [1_000, 2_000, 4_000, 8_000, 8_000, 8_000, 8_000]
+    assert world.alice.online_until_ms is None
+
+
+def test_an_accepted_publication_restarts_the_backoff(world: World) -> None:
+    down = rank_nodes(ALICE.user_id, NODES)[:3]
+    for node in down:
+        world.gateway.set_down(node)
+    attempt_times(world, 20_000)  # failures up to the 8 s wait
+    for node in down:
+        world.gateway.set_up(node)
+    world.quorums[0].refresh_membership()  # Alice sees them alive again
+    world.clock.advance(DEFAULT_RETRY.cap_ms)
+    assert world.alice.renew_if_due() is not None  # accepted
+    assert world.alice.online_until_ms is not None
+
+    for node in down:
+        world.gateway.set_down(node)
+    world.clock.advance(LEASE_MS - MARGIN_MS)  # the next renewal is due
+    failed = world.alice.renew_if_due()
+    assert failed is not None and not failed.accepted  # a new series of failures
+    world.clock.advance(1_000)
+    assert world.alice.renew_if_due() is not None  # retried after 1 s, not 8 s
 
 
 # ================= versions across clock changes and restarts =================
@@ -279,6 +339,14 @@ def test_the_default_policy_renews_well_before_the_lease_ends() -> None:
     assert policy.renew_margin_ms > policy.lease_ms // 2
 
 
+def test_a_retry_wait_longer_than_the_renewal_margin_is_rejected() -> None:
+    with pytest.raises(ValueError, match="retry"):
+        PresencePolicy(30_000, 5_000, Backoff(base_ms=1_000, cap_ms=8_000))
+    with pytest.raises(ValueError, match="retry"):
+        PresencePolicy(retry="1 s")
+    assert PresencePolicy(30_000, 8_000).retry == DEFAULT_RETRY  # the cap fits
+
+
 # ====== logs: presence.published / presence.renew_failed (docs/logging.md) ======
 def presence_events(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [n for n in event_names(caplog) if n.startswith("presence.")]
@@ -317,6 +385,7 @@ def test_a_failed_renewal_says_how_long_the_old_presence_lasts(
         "presence.renew_failed",
         version=failed.record.version,
         expires_in_ms=MARGIN_MS,  # what is left of the previous lease
+        retry_in_ms=1_000,  # the first wait
     )
     [record] = [r for r in caplog.records if r.getMessage() == "presence.renew_failed"]
     assert record.levelno == logging.WARNING

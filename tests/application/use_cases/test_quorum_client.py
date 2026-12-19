@@ -452,6 +452,21 @@ def test_refresh_membership_revives_a_dead_node_that_came_back(
     assert cluster.membership.get_state(node) is NodeState.ALIVE
 
 
+def test_a_ping_changes_nothing_until_its_replies_are_observed(
+    cluster: Cluster,
+) -> None:
+    """``ping_all`` may run outside the client's lock: only ``observe_pings`` writes."""
+    node = FIVE[0]
+    cluster.declare_dead(node)
+    cluster.gateway.set_up(node)
+
+    replies = cluster.client.ping_all()
+    assert cluster.membership.get_state(node) is NodeState.DEAD  # untouched
+
+    assert set(cluster.client.observe_pings(replies)) == set(FIVE)
+    assert cluster.membership.get_state(node) is NodeState.ALIVE
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [

@@ -159,11 +159,24 @@ class QuorumClient:
         """Ping EVERY known node, dead ones included; return those that answered.
 
         The quorum skips DEAD nodes, so without this a dead node that came back
-        would never be tried again. Call it periodically.
+        would never be tried again. Call it periodically. It is ``ping_all``
+        followed by ``observe_pings``.
         """
-        replies = self._gateway.ping(
-            self._gateway.list_nodes(), self._policy.timeout_ms
-        )
+        return self.observe_pings(self.ping_all())
+
+    def ping_all(self) -> list[NodeReply[None]]:
+        """Ping EVERY known node, dead ones included, and return the replies.
+
+        Only the network: it changes nothing here, so a caller may run it
+        while other calls are in progress (``ClientHost`` runs it outside its
+        lock), and then hand the replies to ``observe_pings``. It waits for
+        every node, up to the deadline: one node that does not answer makes
+        it last the whole ``timeout_ms``.
+        """
+        return self._gateway.ping(self._gateway.list_nodes(), self._policy.timeout_ms)
+
+    def observe_pings(self, replies: Sequence[NodeReply[None]]) -> list[NodeId]:
+        """Note who answered a ``ping_all`` in the membership; return those nodes."""
         self._observe(replies)
         return confirmations(replies)
 

@@ -666,7 +666,9 @@ def test_tick_renews_the_presence_before_it_expires(world: World) -> None:
     alice, bob = world.user("alice"), world.user("bob")
     befriend(alice, bob)
 
-    world.pass_time(5 * LEASE_PAST_MS, bob)  # Bob's loop keeps his presence alive
+    # Both loops run, as on a device: Bob's keeps his presence alive, and
+    # Alice's keeps her view of the nodes (a send uses it and never pings).
+    world.pass_time(5 * LEASE_PAST_MS, alice, bob)
 
     assert alice.send(bob.profile().user_id, "sigues ahí?").status is (
         OutgoingStatus.DELIVERED

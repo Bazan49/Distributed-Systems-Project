@@ -122,7 +122,7 @@ como `[redacted]`.
 | `quorum.write_failed` | WARNING | Una escritura no alcanzó el quórum |
 | `node.state_changed` | INFO / WARNING | El cliente cambia su opinión sobre un nodo: vivo, sospechoso o muerto (WARNING si muerto) |
 | `presence.published` | DEBUG | El usuario publicó su presencia (`expires_in_ms`: cuánto dura) |
-| `presence.renew_failed` | WARNING | No se pudo renovar la presencia |
+| `presence.renew_failed` | WARNING | No se pudo renovar la presencia (`retry_in_ms`: cuánto espera antes de reintentar, cada vez más tras cada fallo seguido) |
 | `record.accepted` / `record.rejected` | DEBUG / WARNING | Un nodo acepta o rechaza un registro de presencia (por ejemplo, firma inválida o caducado) |
 | `mailbox.deposited` | DEBUG | Un nodo guarda un mensaje en un buzón |
 | `mailbox.collected` / `mailbox.acknowledged` | DEBUG | Un usuario recoge su buzón, o confirma lo recogido para que se borre |
