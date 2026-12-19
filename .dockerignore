@@ -1,0 +1,9 @@
+# Only what the image needs goes to Docker: everything else is left out, so
+# no data, log, virtual environment or secret (.env) ever enters an image.
+*
+!pyproject.toml
+!source/
+!config/docker.json
+!deploy/entrypoint.sh
+**/__pycache__
+**/*.pyc
