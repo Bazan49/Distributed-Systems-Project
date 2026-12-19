@@ -56,6 +56,10 @@ Client (``RpcClient``)
   ignored.
 - Nothing is ever retried here (D11): a repeated call is a decision of the
   layer above, with a new request.
+- With fault injection (``fault_hooks.py``), each call first asks the rules
+  for its address: ``block`` ends it as ``unreachable`` at once, ``delay``
+  waits before it starts, ``drop`` loses the request or the answer and ends
+  it as ``timeout`` at its deadline.
 - A connection the server closes with a last word for it (``busy`` with
   ``id: null``) ends every call on it with that word, even a call that had
   not been sent yet: a busy node must never look like a dead one.
@@ -86,6 +90,12 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Generic, TypeVar
 
+from source.adapters.system.net.fault_hooks import (
+    Action,
+    FaultHooks,
+    FaultRule,
+    Lost,
+)
 from source.adapters.system.net.framing import (
     BODY_TIMEOUT_S,
     IDLE_TIMEOUT_S,
@@ -729,11 +739,16 @@ class Call(Generic[K]):
 
 
 class RpcClient:
-    """Make calls; safe to share between threads. Close it when done."""
+    """Make calls; safe to share between threads. Close it when done.
 
-    def __init__(self) -> None:
+    ``faults``: the rules of fault injection (``fault_hooks.py``), asked
+    before every call; None (the default) is no fault at all.
+    """
+
+    def __init__(self, faults: FaultHooks | None = None) -> None:
         self._connections: dict[Endpoint, _ClientConnection] = {}
         self._lock = threading.Lock()
+        self._faults = faults
 
     def __enter__(self) -> RpcClient:
         return self
@@ -827,6 +842,44 @@ class RpcClient:
         self, address: Endpoint, method: str, args: bytes, deadline: float
     ) -> Outcome:
         _check_method(method)
+        rule = self._faults.rule_for(address) if self._faults is not None else None
+        if rule is None:
+            return self._send(address, method, args, deadline)
+        return self._with_fault(rule, address, method, args, deadline)
+
+    def _with_fault(
+        self,
+        rule: FaultRule,
+        address: Endpoint,
+        method: str,
+        args: bytes,
+        deadline: float,
+    ) -> Outcome:
+        """The call to ``address`` as ``rule`` breaks it (``fault_hooks.py``)."""
+        log.debug(
+            "fault.applied",
+            action=rule.action.value,
+            address=str(address),
+            method=method,
+        )
+        if rule.action is Action.BLOCK:
+            return UNREACHABLE_OUTCOME  # as if nothing listened
+        if rule.action is Action.DELAY:
+            time.sleep(max(min(rule.ms / 1000, deadline - time.monotonic()), 0))
+            return self._send(address, method, args, deadline)
+        # A drop. A lost request is never sent: the node never sees it. A lost
+        # answer is: the node does it, and what it answers never arrives.
+        if rule.what is Lost.ANSWER:
+            outcome = self._send(address, method, args, deadline)
+            if not outcome.answered:
+                return outcome  # nothing came back to lose
+        time.sleep(max(deadline - time.monotonic(), 0))  # waited for in vain
+        return TIMEOUT_OUTCOME
+
+    def _send(
+        self, address: Endpoint, method: str, args: bytes, deadline: float
+    ) -> Outcome:
+        """The call itself, with no fault."""
         try:
             connection = self._connection(address, deadline)
         except TimeoutError:

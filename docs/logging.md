@@ -144,6 +144,18 @@ como `[redacted]`.
 | `rpc.late_answer` | DEBUG | Llega una respuesta que nadie espera (su llamada ya agotó el plazo): se ignora |
 | `rpc.bad_response` | WARNING | Un servidor responde algo que no es nuestro RPC: se cierra la conexión |
 
+### Inyección de fallos
+
+Solo aparecen en un dispositivo arrancado con `--fault-injection` (ver
+[docs/phase-2/inyeccion-de-fallos.md](phase-2/inyeccion-de-fallos.md)).
+
+| Evento | Nivel | Significado |
+|---|---|---|
+| `fault.injection_on` | WARNING | El dispositivo arranca obedeciendo las reglas de fallos de `file` |
+| `fault.rules_loaded` | INFO | Las reglas cambiaron y se leyeron de nuevo: `rules` dice cuántas hay (0 al borrar el archivo) |
+| `fault.rules_invalid` | WARNING | El archivo de reglas no se puede leer como reglas (`error`): se siguen usando las que había |
+| `fault.applied` | DEBUG | Una regla rompe una llamada: `action` (`block`, `delay` o `drop`), `address` y `method` |
+
 ### Vía directa e interfaz
 
 | Evento | Nivel | Significado |
