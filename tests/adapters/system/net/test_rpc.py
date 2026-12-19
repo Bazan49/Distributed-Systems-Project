@@ -8,11 +8,20 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from source.adapters.system.net import rpc
+from source.adapters.system.net.fault_hooks import (
+    Action,
+    FaultHooks,
+    FaultRule,
+    Lost,
+    destinations,
+    write_rules,
+)
 from source.adapters.system.net.framing import (
     ConnectionClosed,
     FrameTimeout,
@@ -943,3 +952,124 @@ def test_a_request_over_the_queue_limit_is_logged(
         for each in calls:
             each.join()
     assert has_event(caplog, "rpc.busy", reason="queue", method="echo")
+
+
+# =========================== fault injection ===========================
+def faulty_client(tmp_path: Path, *rules: FaultRule) -> RpcClient:
+    path = tmp_path / "alice.faults"
+    write_rules(path, rules)
+    return RpcClient(FaultHooks(path))
+
+
+def to(server: RpcServer) -> tuple[str, ...]:
+    return destinations([endpoint_of(server)])
+
+
+def test_a_blocked_address_is_unreachable_at_once_and_never_called(
+    tmp_path: Path, methods: Methods, server: RpcServer
+) -> None:
+    with faulty_client(tmp_path, FaultRule(to(server), Action.BLOCK)) as cli:
+        outcome, took = timed(lambda: cli.call(endpoint_of(server), "echo", b"", 2000))
+    assert outcome.failure == UNREACHABLE
+    assert took < 0.2
+    assert methods.runs.get("echo", 0) == 0
+
+
+def test_a_rule_for_another_address_changes_nothing(
+    tmp_path: Path, server: RpcServer
+) -> None:
+    rule = FaultRule(("127.0.0.1:1",), Action.BLOCK)
+    with faulty_client(tmp_path, rule) as cli:
+        assert cli.call(endpoint_of(server), "echo", b"x", 1000).result == b"x"
+
+
+def test_a_delay_comes_before_the_call(tmp_path: Path, server: RpcServer) -> None:
+    rule = FaultRule(to(server), Action.DELAY, ms=300)
+    with faulty_client(tmp_path, rule) as cli:
+        outcome, took = timed(lambda: cli.call(endpoint_of(server), "echo", b"x", 2000))
+    assert outcome.result == b"x"
+    assert 0.3 <= took < 0.8
+
+
+def test_a_delay_longer_than_the_deadline_is_a_timeout_at_the_deadline(
+    tmp_path: Path, methods: Methods, server: RpcServer
+) -> None:
+    rule = FaultRule(to(server), Action.DELAY, ms=2000)
+    with faulty_client(tmp_path, rule) as cli:
+        outcome, took = timed(lambda: cli.call(endpoint_of(server), "echo", b"", 300))
+    assert outcome.failure == TIMEOUT
+    assert 0.3 <= took < 0.8
+    assert methods.runs.get("echo", 0) == 0
+
+
+def test_a_lost_request_is_a_timeout_and_the_node_never_sees_it(
+    tmp_path: Path, methods: Methods, server: RpcServer
+) -> None:
+    rule = FaultRule(to(server), Action.DROP, what=Lost.REQUEST)
+    with faulty_client(tmp_path, rule) as cli:
+        outcome, took = timed(lambda: cli.call(endpoint_of(server), "echo", b"", 300))
+    assert outcome.failure == TIMEOUT
+    assert 0.3 <= took < 0.8
+    assert methods.runs.get("echo", 0) == 0
+
+
+def test_a_lost_answer_is_a_timeout_but_the_node_did_it(
+    tmp_path: Path, methods: Methods, server: RpcServer
+) -> None:
+    """The method ran; only its answer is lost."""
+    rule = FaultRule(to(server), Action.DROP, what=Lost.ANSWER)
+    with faulty_client(tmp_path, rule) as cli:
+        outcome, took = timed(lambda: cli.call(endpoint_of(server), "echo", b"", 300))
+    assert outcome.failure == TIMEOUT
+    assert 0.3 <= took < 0.8
+    assert methods.runs["echo"] == 1
+
+
+def test_a_lost_answer_of_a_call_that_got_none_ends_as_it_did(
+    tmp_path: Path,
+) -> None:
+    nobody = Endpoint("127.0.0.1", free_port())
+    rule = FaultRule(destinations([nobody]), Action.DROP, what=Lost.ANSWER)
+    with faulty_client(tmp_path, rule) as cli:
+        outcome, took = timed(lambda: cli.call(nobody, "echo", b"", 2000))
+    assert outcome.failure == UNREACHABLE  # refused: no answer to lose
+    assert took < 0.5
+
+
+def test_parallel_calls_obey_the_rule_of_each_address(
+    tmp_path: Path, three: list[RpcServer]
+) -> None:
+    rule = FaultRule(to(three[0]), Action.BLOCK)
+    with faulty_client(tmp_path, rule) as cli:
+        calls = [
+            Call(f"n{i}", endpoint_of(s), "echo", b"") for i, s in enumerate(three)
+        ]
+        outcomes = cli.call_many(calls, 1000, as_ok, counts_ok)
+    assert outcomes["n0"].failure == UNREACHABLE
+    assert outcomes["n1"].ok and outcomes["n2"].ok
+
+
+def test_removing_the_rules_puts_everything_back(
+    tmp_path: Path, server: RpcServer
+) -> None:
+    path = tmp_path / "alice.faults"
+    write_rules(path, [FaultRule(to(server), Action.BLOCK)])
+    with RpcClient(FaultHooks(path)) as cli:
+        assert cli.call(endpoint_of(server), "echo", b"", 1000).failure == UNREACHABLE
+        path.unlink()
+        assert cli.call(endpoint_of(server), "echo", b"", 1000).ok
+
+
+def test_each_fault_is_logged(
+    tmp_path: Path, server: RpcServer, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="p08")
+    with faulty_client(tmp_path, FaultRule(to(server), Action.BLOCK)) as cli:
+        cli.call(endpoint_of(server), "echo", b"", 1000)
+    assert has_event(
+        caplog,
+        "fault.applied",
+        action="block",
+        address=str(endpoint_of(server)),
+        method="echo",
+    )

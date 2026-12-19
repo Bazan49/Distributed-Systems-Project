@@ -14,6 +14,13 @@ from typing import Any
 
 import pytest
 
+from source.adapters.system.net.fault_hooks import (
+    Action,
+    FaultRule,
+    destinations,
+    faults_file,
+    write_rules,
+)
 from source.adapters.system.net.node_server import NodeServer
 from source.adapters.system.net.rpc import RpcServer
 from source.adapters.system.net.tcp_gateway import DiscoveryError, TcpNodeGateway
@@ -36,6 +43,7 @@ from source.composition.device_main import (
     start_device,
 )
 from source.domain.endpoint import Endpoint
+from source.domain.identifiers import UserId
 from source.domain.outgoing_status import OutgoingStatus
 from tests.composition.conftest import PASSWORD, WAIT_S, Devices, wait_until
 from tests.composition.test_node_main import ROOT, free_port
@@ -179,6 +187,66 @@ def test_without_any_seed_the_device_does_not_start_and_leaves_nothing(
     assert not control_file(config.devices_dir(), "alice").exists()
 
 
+def block_every_node(config: ClusterConfig, device: str) -> None:
+    """Rules for ``device`` that block every node of the configuration."""
+    addresses = [config.cluster.address_of(n) for n in config.cluster.node_ids]
+    write_rules(
+        faults_file(config.devices_dir(), device),
+        [FaultRule(destinations(addresses), Action.BLOCK)],
+    )
+
+
+def test_with_fault_injection_the_device_obeys_its_rules(
+    config: ClusterConfig, nodes: list[NodeServer]
+) -> None:
+    """The rules reach every call of the device, the seeds first."""
+    block_every_node(config, "alice")
+    with pytest.raises(DiscoveryError):
+        start_device(config, "alice", kdf=KdfStrength.FAST, fault_injection=True)
+    assert not control_file(config.devices_dir(), "alice").exists()
+
+
+def test_without_fault_injection_the_rules_are_never_read(
+    config: ClusterConfig, nodes: list[NodeServer]
+) -> None:
+    """Only a device started with the option obeys them."""
+    block_every_node(config, "alice")
+    device = start_device(config, "alice", kdf=KdfStrength.FAST, tick_interval_ms=None)
+    with device:
+        assert device.control is not None
+
+
+def test_rules_changed_while_the_device_runs_apply_at_once(
+    config: ClusterConfig, nodes: list[NodeServer]
+) -> None:
+    """Seen from outside: what the device publishes at login reaches no node."""
+    device = start_device(
+        config,
+        "alice",
+        kdf=KdfStrength.FAST,
+        tick_interval_ms=None,
+        fault_injection=True,
+    )
+    outside = TcpNodeGateway(config.cluster)
+
+    def published(user: UserId) -> bool:
+        replies = outside.resolve_record(config.cluster.node_ids, user, 1, 2000)
+        return any(reply.ok and reply.value for reply in replies)
+
+    try:
+        with device:
+            block_every_node(config, "alice")
+            user = device.host.register("Alice", PASSWORD).user_id  # logs in
+            assert not published(user)  # blocked: its presence reached no node
+
+            faults_file(config.devices_dir(), "alice").unlink()
+            device.host.logout()
+            device.host.login(PASSWORD)  # announces its presence again
+            assert published(user)
+    finally:
+        outside.close()
+
+
 # ============================ run, in this process ============================
 @pytest.fixture
 def no_log_file(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
@@ -249,6 +317,19 @@ def test_run_reports_a_device_that_cannot_start(
     argv = ["--device", "alice", "--config", str(config_file), "--fast-kdf"]
     assert run(argv, threading.Event()) == EXIT_CANNOT_START  # no node is running
     assert "cannot start" in capsys.readouterr().err
+
+
+def test_run_passes_the_fault_injection_option_on(
+    config_file: Path,
+    config: ClusterConfig,
+    nodes: list[NodeServer],
+    no_log_file: list[dict[str, Any]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    block_every_node(config, "alice")
+    argv = ["--device", "alice", "--config", str(config_file), "--fast-kdf"]
+    assert run([*argv, "--fault-injection"], threading.Event()) == EXIT_CANNOT_START
+    assert "cannot start" in capsys.readouterr().err  # no seed: all blocked
 
 
 # ============================ the real process ============================

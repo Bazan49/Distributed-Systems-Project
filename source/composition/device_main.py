@@ -4,6 +4,7 @@
     python -m source.composition.device_main --device bob --config config/other.json
     python -m source.composition.device_main --device alice \\
         --bind 0.0.0.0 --advertise dev-alice                       # Docker
+    python -m source.composition.device_main --device alice --fault-injection
 
 A device is one account on one machine: its store, its client and its two
 ports. Any name is a device; none has to be listed in the configuration.
@@ -24,6 +25,12 @@ What it does:
 
 The direct path opens on each login, on a free port of ``--bind``, and is
 announced in the presence with the host ``--advertise`` (``tcp_network.py``).
+
+With ``--fault-injection`` (tests and experiments only), every call of the
+device first asks the rules in ``<data_dir>/devices/<device>.faults``, read
+again whenever that file changes: they block, delay or drop the calls to
+some addresses (``fault_hooks.py``). Without the option the file is
+never read, whatever it says.
 
 A device whose control file answers is already running: a second one does
 not start, since two processes must not share one store. A file nobody
@@ -50,6 +57,7 @@ from typing import TextIO
 from source.adapters.system.client_host import DEFAULT_TICK_INTERVAL_MS, ClientHost
 from source.adapters.system.clock import SystemClock
 from source.adapters.system.net.control_server import ControlServer
+from source.adapters.system.net.fault_hooks import FaultHooks, faults_file
 from source.adapters.system.net.rpc import RpcClient
 from source.adapters.system.net.tcp_gateway import TcpNodeGateway
 from source.adapters.system.net.tcp_peer_transport import check_hosts
@@ -176,8 +184,12 @@ def start_device(
     bind: str = "127.0.0.1",
     advertise: str | None = None,
     tick_interval_ms: int | None = DEFAULT_TICK_INTERVAL_MS,
+    fault_injection: bool = False,
 ) -> Device:
     """Find the nodes, build the client of ``device`` and open its control port.
+
+    ``fault_injection``: obey the rules of ``faults_file(devices_dir, device)``
+    in every call (``fault_hooks.py``). Off by default.
 
     Raises:
         ValueError: ``device`` is not a valid name, or ``bind`` and
@@ -206,8 +218,12 @@ def start_device(
     # fails, ``opened`` closes them all, in reverse order.
     with ExitStack() as opened:
         # 3. ONE RPC client for the whole device: the nodes and the other
-        #    devices.
-        rpc = RpcClient()
+        #    devices. So the rules of fault injection, if on, reach every call.
+        faults = None
+        if fault_injection:
+            faults = FaultHooks(faults_file(devices_dir, device))
+            log.warning("fault.injection_on", device=device, file=str(faults.path))
+        rpc = RpcClient(faults)
         opened.callback(rpc.close)
 
         # 4. Ask the seeds for the list of nodes (``list_nodes``).
@@ -271,6 +287,12 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         "container's name); default: --bind",
     )
     parser.add_argument(
+        "--fault-injection",
+        action="store_true",
+        help="obey the fault rules of <data_dir>/devices/<device>.faults "
+        "(tests and experiments only)",
+    )
+    parser.add_argument(
         "--fast-kdf",
         action="store_true",
         help="protect the private key with the minimum cost (tests only)",
@@ -308,6 +330,7 @@ def run(
             kdf=KdfStrength.FAST if args.fast_kdf else KdfStrength.SECURE,
             bind=args.bind,
             advertise=args.advertise,
+            fault_injection=args.fault_injection,
         )
     except Exception as exc:  # no seed answered, already running, store...
         log.exception("device.start_failed", device=args.device)
