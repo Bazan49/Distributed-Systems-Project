@@ -22,8 +22,15 @@ import pytest
 
 from source.adapters.memory.crypto import FakeCrypto
 from source.adapters.system.clock import SystemClock
+from source.adapters.system.net.fault_hooks import (
+    Action,
+    FaultHooks,
+    FaultRule,
+    destinations,
+    write_rules,
+)
 from source.adapters.system.net.node_server import NodeServer
-from source.adapters.system.net.rpc import Refused, RpcServer
+from source.adapters.system.net.rpc import Refused, RpcClient, RpcServer
 from source.adapters.system.net.tcp_gateway import (
     UNKNOWN_NODE,
     DiscoveryError,
@@ -307,6 +314,62 @@ def test_a_real_node_past_its_limit_is_busy_alive_and_goes_on(
     finally:
         holder.close()
         harness.close()
+
+
+def test_with_a_partition_two_three_each_side_only_reaches_its_own(
+    tmp_path: Path,
+) -> None:
+    """A partition 2|3 with 5 real nodes, and back.
+
+    Two devices, each with its own RPC client and its own rules: the left
+    one blocks nodes 3, 4 and 5, the right one nodes 1 and 2. Each reaches
+    only its side; only the side with 3 nodes accepts a write. Once the
+    rules are removed, both reach the 5 again.
+    """
+    harness = TcpHarness(tmp_path / "nodes", count=5)
+    left_nodes, right_nodes = harness.nodes[:2], harness.nodes[2:]
+    side = {"left": tmp_path / "left.faults", "right": tmp_path / "right.faults"}
+    write_rules(side["left"], [block_rule(harness, right_nodes)])
+    write_rules(side["right"], [block_rule(harness, left_nodes)])
+    gateways = {
+        name: TcpNodeGateway(harness.cluster, RpcClient(FaultHooks(path)))
+        for name, path in side.items()
+    }
+    try:
+
+        def reached(name: str) -> list[NodeId]:
+            replies = gateways[name].ping(harness.nodes, TIMEOUT_MS)
+            return [reply.node for reply in replies if reply.ok]
+
+        assert reached("left") == left_nodes
+        assert reached("right") == right_nodes
+
+        clock = SystemClock()
+
+        def accepts(name: str) -> bool:
+            client = QuorumClient(
+                gateways[name], MembershipService(clock), FakeCrypto(), clock
+            )
+            return client.deposit(make_outgoing().envelope).accepted
+
+        assert not accepts("left")  # 2 of 5: not accepted, it stays queued
+        assert accepts("right")  # 3 of 5
+
+        for path in side.values():
+            path.unlink()
+        assert reached("left") == harness.nodes
+        assert reached("right") == harness.nodes
+    finally:
+        for gateway in gateways.values():
+            gateway.close()
+        harness.close()
+
+
+def block_rule(harness: TcpHarness, nodes: list[NodeId]) -> FaultRule:
+    return FaultRule(
+        destinations([harness.cluster.address_of(node) for node in nodes]),
+        Action.BLOCK,
+    )
 
 
 def test_bad_timeouts_are_a_bug_of_the_caller(tcp_harness: TcpHarness) -> None:
