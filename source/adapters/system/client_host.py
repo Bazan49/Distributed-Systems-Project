@@ -5,10 +5,11 @@ carries the calls.
 calls it from three places at once, and ``ClientHost`` is what makes that
 safe, like an app on a phone:
 
-* it **ticks on its own**: a background thread calls ``ClientApp.tick()``
-  every ``tick_interval_ms`` while someone is logged in. That renews the
-  presence, delivers what is due and, right after logging in, collects from
-  the mailboxes (``ClientApp`` collects on its first tick);
+* it **ticks on its own**: a background thread runs a round of
+  ``ClientApp`` every ``tick_interval_ms`` while someone is logged in. That
+  pings the nodes when it is due, renews the presence, delivers what is due
+  and, right after logging in, collects from the mailboxes (``ClientApp``
+  collects on its first tick);
 * it **receives direct envelopes**: on login ``ClientApp`` starts listening
   on its peer transport, whose thread hands each envelope to the client;
 * it **answers the interface**: register, log in, add contacts, send, read
@@ -31,7 +32,11 @@ take the client's lock, so it never holds up the other calls.
 
 Concurrency: every entry (the loop, the interface's calls and the
 transport's listening thread) holds the same lock, so the client runs one
-call at a time.
+call at a time. One wait is left outside it: the ping of the nodes, which
+lasts the whole deadline when a node does not answer (a partition, a cut
+network). It only waits for the network and changes nothing, so while it
+waits a send or a direct envelope goes ahead; what it learnt is noted with
+the lock afterwards.
 """
 
 from __future__ import annotations
@@ -117,17 +122,31 @@ class ClientHost:
     def tick(self) -> TickReport | None:
         """One round of periodic work; None if nobody is logged in.
 
-        Never raises: a failing round is logged and the next one tries again,
-        as the loop must survive a store or network error.
+        The ping of the nodes, when it is due, runs without the lock (see the
+        module docstring). Never raises: a failing round is logged and the
+        next one tries again, as the loop must survive a store or network
+        error.
         """
+        # 1. With the lock: is someone logged in, and is it time to ping? If
+        #    so it counts as done at once, so two rounds never both ping.
         with self._lock:
             if not self._app.logged_in:
                 return None
-            try:
-                return self._app.tick()
-            except Exception:
-                log.exception("client.tick_failed")
-                return None
+            due = self._app.membership_due()
+        try:
+            # 2. Without the lock: the ping, which may wait the whole deadline
+            #    for a node that does not answer. Meanwhile the other calls go
+            #    ahead.
+            pings = self._app.ping_nodes() if due else None
+            # 3. With the lock: note who answered, then the rest of the round.
+            #    The user may have logged out during the ping.
+            with self._lock:
+                if not self._app.logged_in:
+                    return None
+                return self._app.finish_tick(pings)
+        except Exception:
+            log.exception("client.tick_failed")
+            return None
 
     def close(self) -> None:
         """Stop the loop and go offline (the inbox disappears). Idempotent."""
