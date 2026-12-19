@@ -102,13 +102,17 @@ devuelve lo que pasó realmente.
 
 ```python
 from source.adapters.system.net.fault_hooks import (
-    Action, FaultRule, destinations, faults_file, write_rules,
+    Action,
+    FaultRule,
+    destinations,
+    faults_file,
+    write_rules,
 )
 
 path = faults_file(config.devices_dir(), "alice")
 right = [config.cluster.address_of(node) for node in right_side]
 write_rules(path, [FaultRule(destinations(right), Action.BLOCK)])  # partir
-path.unlink()                                                      # volver
+path.unlink()  # volver
 ```
 
 `write_rules` reemplaza el archivo de una vez (`os.replace`), así que el
