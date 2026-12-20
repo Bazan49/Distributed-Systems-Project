@@ -69,6 +69,7 @@ from typing import Any
 from source.adapters.system.net.fault_hooks import Action, FaultRule, FaultRules
 from source.composition.client import valid_device_name
 from source.composition.cluster_config import load_cluster_config
+from source.composition.partitions import PartitionError, blocked_by
 from source.domain.endpoint import Endpoint
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -161,32 +162,14 @@ def partition_rules(
         UsageError: fewer than two sides, an empty side, a name twice, or no
             device listed (nodes never call anyone, so it would change nothing).
     """
-    if len(sides) < 2:
-        raise UsageError("a partition needs at least two sides")
-    if any(not side for side in sides):
-        raise UsageError("a side of a partition cannot be empty")
-    names = [name for side in sides for name in side]
-    repeated = sorted({name for name in names if names.count(name) > 1})
-    if repeated:
-        raise UsageError(f"on more than one side: {', '.join(repeated)}")
-    known_devices = set(devices)
-    rules: dict[str, FaultRules] = {}
-    for index, side in enumerate(sides):
-        others = tuple(
-            name
-            for other_index, other in enumerate(sides)
-            if other_index != index
-            for name in other
-        )
-        for name in side:
-            if name in known_devices:
-                rules[name] = FaultRules((FaultRule(others, Action.BLOCK),))
-    if not rules:
-        raise UsageError(
-            "a partition needs a device on some side: nodes never call anyone, "
-            "so only the rules of the devices split the cluster"
-        )
-    return rules
+    try:
+        blocked = blocked_by(sides, devices)
+    except PartitionError as exc:
+        raise UsageError(str(exc)) from exc
+    return {
+        device: FaultRules((FaultRule(names, Action.BLOCK),))
+        for device, names in blocked.items()
+    }
 
 
 def is_device_name(name: str) -> bool:

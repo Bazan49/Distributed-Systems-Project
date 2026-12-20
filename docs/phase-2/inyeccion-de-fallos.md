@@ -130,9 +130,11 @@ eventos están en [docs/logging.md](../logging.md).
 - Las reglas solo cubren las llamadas que salen del dispositivo. Una
   partición entre dispositivos y nodos es completa porque los nodos no
   llaman a nadie.
-- La vía directa entre dos dispositivos también pasa por las reglas, pero en
-  procesos locales el puerto de cada dispositivo es libre y cambia en cada
-  inicio de sesión. Para bloquearla hay que usar su `host:port` actual. En
-  Docker basta con el nombre del contenedor (`host`).
+- La vía directa entre dos dispositivos también pasa por las reglas. Su
+  puerto es libre y cambia en cada inicio de sesión, así que se bloquea por
+  host: en Docker, el nombre del contenedor; con procesos locales lanzados
+  con `fault_injection=True`, la dirección de loopback propia de cada
+  dispositivo (`127.0.1.1`, `127.0.1.2`…).
 - Un aislamiento completo de un contenedor se hace con
-  `docker network disconnect`, no con estas reglas.
+  `docker network disconnect`. Con procesos locales no hay red que dejar, y
+  se hace con estas reglas ([fallos-locales.md](fallos-locales.md)).

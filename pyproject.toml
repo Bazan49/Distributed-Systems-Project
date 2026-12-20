@@ -120,7 +120,9 @@ source_modules = [
     "source.composition.control_file",
     "source.composition.device_main",
     "source.composition.launcher",
+    "source.composition.local_faults",
     "source.composition.node_main",
+    "source.composition.partitions",
     "source.composition.tcp_network",
     "source.composition.web",
 ]

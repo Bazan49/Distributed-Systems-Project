@@ -46,6 +46,11 @@ Each process writes its own log (``<log_dir>/<node-id>.jsonl``,
 when a process ends while nobody is stopping it, ``launcher.killed``
 (WARNING) when one had to be killed, and ``launcher.stopped`` (INFO).
 
+``launch(config, fault_injection=True)`` starts every device with
+``--fault-injection`` and its own loopback address, so ``local_faults.py``
+can kill, stop, isolate and partition the cluster as ``deploy/cluster.py``
+does in Docker.
+
 Exit codes: 0 stopped cleanly; 1 something could not start; 2 bad arguments
 or configuration.
 """
@@ -88,6 +93,7 @@ EXIT_USAGE = 2
 
 DEFAULT_READY_TIMEOUT_S = 30.0
 DEFAULT_STOP_TIMEOUT_S = 10.0
+LOOPBACK = "127.0.0.1"
 _STDERR_LINES = 20  # how much of a failed process's stderr goes in the error
 _KDF = {"secure": False, "fast": True}  # option value -> --fast-kdf
 
@@ -166,6 +172,7 @@ class ManagedProcess:
 
     def __init__(self, name: str, argv: Sequence[str]) -> None:
         self.name = name
+        self.argv = list(argv)  # to start it again, the same way
         self.ready_line: str | None = None
         self._ready = threading.Event()
         self._ended = threading.Event()
@@ -232,6 +239,13 @@ class ManagedProcess:
                 raise LaunchError(f"{self.name} did not say READY in time")
         return self.ready_line or ""  # set before the event
 
+    def kill(self, timeout_s: float) -> int:
+        """Kill it at once (SIGKILL), as a crash would; its exit code."""
+        self._stopping = True
+        if self.popen.poll() is None:
+            self.popen.kill()
+        return self.wait_or_kill(time.monotonic() + timeout_s)
+
     def terminate(self) -> None:
         """Ask it to stop (SIGTERM), without waiting."""
         self._stopping = True
@@ -269,13 +283,72 @@ class LocalCluster:
     """The processes started by ``launch``. ``stop`` stops them all."""
 
     def __init__(
-        self, config: LaunchConfig, stop_timeout_s: float = DEFAULT_STOP_TIMEOUT_S
+        self,
+        config: LaunchConfig,
+        stop_timeout_s: float = DEFAULT_STOP_TIMEOUT_S,
+        *,
+        ready_timeout_s: float = DEFAULT_READY_TIMEOUT_S,
+        fault_injection: bool = False,
     ) -> None:
         self.config = config
+        self.fault_injection = fault_injection
         self.nodes: dict[NodeId, ManagedProcess] = {}
         self.devices: dict[str, ManagedProcess] = {}
         self._stop_timeout_s = stop_timeout_s
+        self._ready_timeout_s = ready_timeout_s
         self._stopped = False
+
+    def device_host(self, device: str) -> str:
+        """The host ``device``'s direct path listens on (and is reached at).
+
+        With fault injection each device has its own loopback address,
+        ``127.0.1.<n>``, as each container has its own name in Docker: a rule
+        can then block one device whatever port it opens. Without it, every
+        device is at ``127.0.0.1``.
+        """
+        if not self.fault_injection:
+            return LOOPBACK
+        names = [spec.name for spec in self.config.devices]
+        return device_loopback(names.index(device))
+
+    def process(self, name: str) -> ManagedProcess:
+        """The process of the node or device called ``name``.
+
+        Raises:
+            KeyError: no node or device of this cluster is called so.
+        """
+        if name in self.devices:
+            return self.devices[name]
+        return self.nodes[NodeId(name)]
+
+    def kill_process(self, name: str) -> None:
+        """Kill ``name`` at once (SIGKILL), as a crash would. It stays down."""
+        self.process(name).kill(self._stop_timeout_s)
+
+    def stop_process(self, name: str) -> None:
+        """Stop ``name`` cleanly (SIGTERM, then SIGKILL if it does not end)."""
+        stop_processes([self.process(name)], self._stop_timeout_s)
+
+    def start_process(self, name: str) -> None:
+        """Start ``name`` again, the same way, and wait until it says READY.
+
+        It reopens the same data: a node finds its databases, a device its
+        store. If it does not start, it is stopped and the error goes up.
+
+        Raises:
+            LaunchError: it exited or did not say ``READY`` in time.
+        """
+        old = self.process(name)
+        new = ManagedProcess(old.name, old.argv)
+        try:
+            new.wait_ready(time.monotonic() + self._ready_timeout_s)
+        except BaseException:
+            stop_processes([new], self._stop_timeout_s)
+            raise
+        if name in self.devices:
+            self.devices[name] = new
+        else:
+            self.nodes[NodeId(name)] = new
 
     def address_of(self, node: NodeId) -> Endpoint:
         """Where ``node`` answers (the address of the configuration)."""
@@ -318,10 +391,19 @@ def _node_argv(config: LaunchConfig, node: NodeId) -> list[str]:
     ]
 
 
-def _device_argv(config: LaunchConfig, spec: DeviceSpec) -> list[str]:
+def device_loopback(index: int) -> str:
+    """The loopback address of the ``index``-th device: ``127.0.1.<index + 1>``."""
+    return f"127.0.1.{index + 1}"
+
+
+def _device_argv(
+    config: LaunchConfig, spec: DeviceSpec, cluster: LocalCluster
+) -> list[str]:
     module = "source.composition.device_main"
     argv = [sys.executable, "-m", module, "--device", spec.name]
     argv += ["--config", str(config.path)]
+    if cluster.fault_injection:
+        argv += ["--fault-injection", "--bind", cluster.device_host(spec.name)]
     return [*argv, "--fast-kdf"] if spec.fast_kdf else argv
 
 
@@ -343,17 +425,25 @@ def launch(
     *,
     ready_timeout_s: float = DEFAULT_READY_TIMEOUT_S,
     stop_timeout_s: float = DEFAULT_STOP_TIMEOUT_S,
+    fault_injection: bool = False,
 ) -> LocalCluster:
     """Start every node, wait until they answer, then every device.
 
     All or nothing: if anything fails, whatever was started is stopped
-    before the error goes up.
+    before the error goes up. With ``fault_injection`` the devices obey the
+    rules of ``local_faults.py`` and each one has its own loopback address
+    (``LocalCluster.device_host``).
 
     Raises:
         LaunchError: a process exited or did not say ``READY`` in time.
         OSError: a process could not even be created.
     """
-    cluster = LocalCluster(config, stop_timeout_s)
+    cluster = LocalCluster(
+        config,
+        stop_timeout_s,
+        ready_timeout_s=ready_timeout_s,
+        fault_injection=fault_injection,
+    )
     try:
         nodes = {
             node: (node.value, _node_argv(config, node))
@@ -361,7 +451,7 @@ def launch(
         }
         _start_all(cluster.nodes, nodes, ready_timeout_s)
         devices = {
-            spec.name: (f"device-{spec.name}", _device_argv(config, spec))
+            spec.name: (f"device-{spec.name}", _device_argv(config, spec, cluster))
             for spec in config.devices
         }
         _start_all(cluster.devices, devices, ready_timeout_s)

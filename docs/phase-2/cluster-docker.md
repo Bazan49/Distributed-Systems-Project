@@ -3,6 +3,8 @@
 `deploy/cluster.py` levanta el clúster entero en Docker con una orden y lo
 rompe a propósito: matar, parar, aislar y partir. Usa solo la CLI de Docker,
 sin compose. La imagen está explicada en [imagen-docker.md](imagen-docker.md).
+Las mismas órdenes existen para procesos locales
+([fallos-locales.md](fallos-locales.md)).
 
 ```bash
 python -m deploy.cluster up --devices alice bob
