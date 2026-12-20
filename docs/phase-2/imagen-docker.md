@@ -3,6 +3,10 @@
 Una sola imagen sirve para los 5 nodos y para todos los dispositivos. Cada
 contenedor decide qué es con la primera palabra de su orden.
 
+Para levantar el clúster entero con una orden, y romperlo a propósito, está
+`deploy/cluster.py` ([cluster-docker.md](cluster-docker.md)). Aquí se
+explica la imagen y cómo arrancar un contenedor a mano.
+
 | Archivo | Qué es |
 |---|---|
 | `deploy/Dockerfile` | Cómo se construye la imagen |
