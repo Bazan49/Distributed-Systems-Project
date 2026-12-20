@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "nodes": [
+    {"id": "node-1", "address": "node-1:7000"},
+    {"id": "node-2", "address": "node-2:7000"},
+    {"id": "node-3", "address": "node-3:7000"},
+    {"id": "node-4", "address": "node-4:7000"},
+    {"id": "node-5", "address": "node-5:7000"}
+  ],
+  "seeds": ["node-1", "node-2", "node-3"],
+  "data_dir": "/data",
+  "log_dir": "/data/logs"
+}
