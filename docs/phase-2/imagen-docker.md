@@ -52,8 +52,7 @@ flowchart TB
     V --> D
 ```
 
-- **Las dependencias salen de `pyproject.toml`**, con sus versiones exactas,
-  pero sin Ray: ningún nodo ni dispositivo lo usa, y ocupa cientos de MB.
+- **Las dependencias salen de `pyproject.toml`**, con sus versiones exactas.
 - **`config/cluster.json` es `config/docker.json`.** Así todos los programas
   usan la configuración de Docker sin pasar `--config`. En ella, cada nodo se
   alcanza por el nombre de su contenedor en el puerto 7000
@@ -94,12 +93,12 @@ Las pruebas automáticas no necesitan Docker. `tests/deploy/test_image.py`
 comprueba lo que podría romper la imagen:
 
 - el punto de entrada arranca un nodo y un dispositivo como procesos locales,
-  **con Ray oculto** como en la imagen, y los dos se cierran con SIGTERM;
+  y los dos se cierran con SIGTERM;
 - las opciones escritas después del papel ganan, y cualquier otra orden se
   ejecuta tal cual;
 - cada archivo que copia el Dockerfile llega a Docker, y nada más (ni `.env`,
   ni los datos, ni los logs);
 - la orden del Dockerfile que elige las dependencias da las de
-  `pyproject.toml` sin Ray;
+  `pyproject.toml`;
 - `config/docker.json` tiene los mismos nodos y semillas que
   `config/cluster.json`, cada uno con el nombre de su contenedor.

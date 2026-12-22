@@ -1,4 +1,4 @@
-"""Start one service node as its own process (phase 2, without Ray).
+"""Start one service node as its own process.
 
     python -m source.composition.node_main --node node-1
     python -m source.composition.node_main --node node-2 --config config/cluster.json

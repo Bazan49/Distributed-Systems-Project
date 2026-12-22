@@ -25,7 +25,7 @@ confirmed:
 * ``quorum.write_failed`` at WARNING when it was not: anomalous, but handled
   (the message stays queued, the presence is renewed again).
 
-Depends only on ports, other use cases and the domain: no Ray, no SQLite.
+Depends only on ports, other use cases and the domain: no network, no SQLite.
 """
 
 from __future__ import annotations
@@ -89,32 +89,28 @@ class QuorumPolicy:
     """Replicas and quorums (decision D5: N = 5, W = 3, R = 3).
 
     ``read_quorum`` must make ``write_quorum + read_quorum > replicas``: then
-    the nodes of any read include one that has every accepted write. ``None``
-    waits for every node asked (phase 1, on Ray).
+    the nodes of any read include one that has every accepted write.
     """
 
     replicas: int = REPLICAS  # copies of each user's data
     write_quorum: int = DEFAULT_WRITE_QUORUM  # confirmations to accept a write
-    read_quorum: int | None = DEFAULT_READ_QUORUM  # answers that end a read
+    read_quorum: int = DEFAULT_READ_QUORUM  # answers that end a read
     timeout_ms: int = DEFAULT_TIMEOUT_MS  # per gateway call
 
     def __post_init__(self) -> None:
-        for name in ("replicas", "write_quorum", "timeout_ms"):
+        for name in ("replicas", "write_quorum", "read_quorum", "timeout_ms"):
             value = getattr(self, name)
             if not is_int(value) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
         if self.write_quorum > self.replicas:
             raise ValueError("write_quorum cannot be larger than replicas")
-        if self.read_quorum is not None:
-            if not is_int(self.read_quorum) or self.read_quorum < 1:
-                raise ValueError("read_quorum must be a positive integer or None")
-            if self.read_quorum > self.replicas:
-                raise ValueError("read_quorum cannot be larger than replicas")
-            if self.write_quorum + self.read_quorum <= self.replicas:
-                raise ValueError(
-                    "write_quorum + read_quorum must be larger than replicas, "
-                    "or a read could miss an accepted write"
-                )
+        if self.read_quorum > self.replicas:
+            raise ValueError("read_quorum cannot be larger than replicas")
+        if self.write_quorum + self.read_quorum <= self.replicas:
+            raise ValueError(
+                "write_quorum + read_quorum must be larger than replicas, "
+                "or a read could miss an accepted write"
+            )
 
 
 @dataclass(frozen=True)

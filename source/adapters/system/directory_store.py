@@ -13,7 +13,7 @@ Survives process restarts. Implements the same contract as the in-memory version
 * ``endpoint`` is the canonical ``host:port`` text of a v2 record, NULL for v1.
   A database created before the column existed gets it added on open.
 * Write-ahead logging and ``synchronous=FULL``: an accepted record is on disk.
-* A Ray actor may run calls on more than one thread, so the single connection
+* The RPC server runs calls on more than one thread, so the single connection
   is opened with ``check_same_thread=False`` and every use is serialised by a
   lock. SQLite errors are translated into ``StoreError``.
 * No policy here: signatures and the "higher version wins" rule belong to

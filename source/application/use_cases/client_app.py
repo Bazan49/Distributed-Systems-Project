@@ -6,12 +6,11 @@ Two lifetimes:
   membership and the quorum client. They need no private key.
 * **Per session** (built on login, dropped on logout): the peer transport,
   the directory client and the delivery policy. They all depend on WHO is
-  logged in: the transport is opened for this session (with Ray, an inbox
-  named after the user's id; over TCP, a server whose endpoint the presence
-  announces), and the directory client signs presence records with the
-  private key. So ``ClientApp`` receives a factory, ``peers_for(user_id)``,
-  rather than a transport. The transport never gets the key: the app signs
-  what it acknowledges, as it signs everything else.
+  logged in: the transport is opened for this session (a server whose
+  endpoint the presence announces), and the directory client signs presence
+  records with the private key. So ``ClientApp`` receives a factory,
+  ``peers_for(user_id)``, rather than a transport. The transport never gets
+  the key: the app signs what it acknowledges, as it signs everything else.
 
 The periodic work of a connected client lives in ``tick()``, in this order:
 
@@ -26,7 +25,7 @@ The periodic work of a connected client lives in ``tick()``, in this order:
 
 ``tick()`` is cheap to call often: steps 1 and 3 run at most once per
 interval of ``ClientPolicy``; steps 2, 4 and 5 do nothing when nothing is due.
-The caller decides the cadence (a CLI loop, a Ray actor timer, a test).
+The caller decides the cadence (the device's main loop, a test).
 
 Step 1 waits for every node, up to the deadline, so one node that does not
 answer makes it last the whole deadline. ``tick`` is therefore three public
@@ -49,7 +48,7 @@ interface can wait for them instead of polling.
 Not thread-safe: the caller serialises the calls (for example, with a lock).
 The one exception is ``ping_nodes``: it only waits for the network and
 changes nothing, so it may run while another call is in progress.
-It depends only on ports, the other use cases and the domain: no Ray, no SQLite.
+It depends only on ports, the other use cases and the domain: no network, no SQLite.
 """
 
 from __future__ import annotations

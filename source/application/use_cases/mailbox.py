@@ -16,7 +16,7 @@ The mailbox is where encrypted envelopes wait for a receiver who is offline.
 * a receiver never gets more than ``max_fetch`` envelopes per request.
 
 Depositing needs no signature from the depositor: the envelope itself is signed
-by its sender and the receiver verifies it. Spam control is out of Phase 1.
+by its sender and the receiver verifies it. Spam control is out of scope.
 
 Logs (see ``docs/logging.md``), where each decision is taken:
 
@@ -27,7 +27,7 @@ Logs (see ``docs/logging.md``), where each decision is taken:
 * ``mailbox.request_refused`` (WARNING) with the ``user`` the request claims
   to be and the ``reason`` (an ``AccessDenial``).
 
-It depends only on ports (store, crypto, clock) and the domain: no Ray, no SQLite.
+It depends only on ports (store, crypto, clock) and the domain: no network, no SQLite.
 """
 
 from __future__ import annotations

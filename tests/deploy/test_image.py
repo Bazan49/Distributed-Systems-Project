@@ -2,8 +2,8 @@
 
 The automated tests never need Docker. What can break the image is checked
 here with the same pieces it is made of: the entry point is run as a local
-process, with Ray hidden as it is in the image, and the files the Dockerfile
-copies are checked against ``.dockerignore``.
+process, and the files the Dockerfile copies are checked against
+``.dockerignore``.
 """
 
 from __future__ import annotations
@@ -116,7 +116,7 @@ def test_nothing_else_reaches_the_image(path: str) -> None:
 @pytest.mark.skipif(
     sys.version_info < (3, 11), reason="tomllib, as in the image's Python 3.12"
 )
-def test_the_image_installs_the_dependencies_of_pyproject_but_ray() -> None:
+def test_the_image_installs_the_dependencies_of_pyproject() -> None:
     """Runs the Dockerfile's own command that writes requirements.txt."""
     line = next(
         line
@@ -137,30 +137,24 @@ def test_the_image_installs_the_dependencies_of_pyproject_but_ray() -> None:
     assert "pynacl==1.6.2" in installed
     for dep in installed:
         assert f'"{dep}"' in pyproject
-        assert not dep.startswith("ray")
 
 
 # ============================ the entry point ============================
 @pytest.fixture
-def without_ray(tmp_path: Path) -> dict[str, str]:
-    """An environment like the image's: ``import ray`` fails.
+def like_the_image(tmp_path: Path) -> dict[str, str]:
+    """An environment like the image's.
 
     The entry point calls ``python``: the one of this test comes first. Its
     host name is ``CONTAINER``, as ``docker run --hostname`` would give it:
     this machine's own may not be a valid DNS name.
     """
-    fake = tmp_path / "no-ray" / "ray"
-    fake.mkdir(parents=True)
-    (fake / "__init__.py").write_text(
-        'raise ImportError("ray is not in the image")\n', encoding="utf-8"
-    )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     uname = bin_dir / "uname"
     uname.write_text(f"#!/bin/sh\necho {CONTAINER}\n", encoding="utf-8")
     uname.chmod(0o755)
     env = dict(os.environ)
-    env["PYTHONPATH"] = os.pathsep.join([str(fake.parent), str(ROOT)])
+    env["PYTHONPATH"] = str(ROOT)
     env["PATH"] = os.pathsep.join(
         [str(bin_dir), str(Path(sys.executable).parent), env["PATH"]]
     )
@@ -209,20 +203,20 @@ def started() -> Iterator[list[Started]]:
             one.stop()
 
 
-def test_the_entry_point_starts_a_node_and_a_device_without_ray(
-    tmp_path: Path, without_ray: dict[str, str], started: list[Started]
+def test_the_entry_point_starts_a_node_and_a_device(
+    tmp_path: Path, like_the_image: dict[str, str], started: list[Started]
 ) -> None:
-    """The image's two roles start and stop cleanly with no Ray installed."""
+    """The image's two roles start and stop cleanly."""
     config = write_cluster_config(tmp_path, nodes=1)
     cluster = load_cluster_config(config).cluster
     port = cluster.address_of(cluster.node_ids[0]).port
 
-    node = Started(without_ray, "node", "--node", "node-1", "--config", str(config))
+    node = Started(like_the_image, "node", "--node", "node-1", "--config", str(config))
     started.append(node)
     assert node.ready_line() == f"READY node-1 0.0.0.0:{port}"
 
     device = Started(
-        without_ray,
+        like_the_image,
         "device",
         "--device",
         "alice",
@@ -238,11 +232,11 @@ def test_the_entry_point_starts_a_node_and_a_device_without_ray(
 
 
 def test_the_options_after_the_role_win(
-    tmp_path: Path, without_ray: dict[str, str], started: list[Started]
+    tmp_path: Path, like_the_image: dict[str, str], started: list[Started]
 ) -> None:
     config = write_cluster_config(tmp_path, nodes=1)
     node = Started(
-        without_ray,
+        like_the_image,
         "node",
         "--node",
         "node-1",
@@ -256,11 +250,11 @@ def test_the_options_after_the_role_win(
     assert node.stop() == 0
 
 
-def test_any_other_command_runs_as_it_is(without_ray: dict[str, str]) -> None:
+def test_any_other_command_runs_as_it_is(like_the_image: dict[str, str]) -> None:
     done = subprocess.run(  # noqa: S603 - our own script
         ["/bin/sh", str(ENTRYPOINT), "python", "-c", "print('as it is')"],
         cwd=ROOT,
-        env=without_ray,
+        env=like_the_image,
         capture_output=True,
         text=True,
         timeout=30,
@@ -271,12 +265,12 @@ def test_any_other_command_runs_as_it_is(without_ray: dict[str, str]) -> None:
 
 @pytest.mark.parametrize("args", [[], ["--help"], ["-h"]])
 def test_without_a_role_it_says_how_to_use_it(
-    args: list[str], without_ray: dict[str, str]
+    args: list[str], like_the_image: dict[str, str]
 ) -> None:
     done = subprocess.run(  # noqa: S603 - our own script
         ["/bin/sh", str(ENTRYPOINT), *args],
         cwd=ROOT,
-        env=without_ray,
+        env=like_the_image,
         capture_output=True,
         text=True,
         timeout=30,

@@ -2,13 +2,14 @@
 
 It does in a browser what ``source/adapters/cli`` does in a terminal, and like
 it, it only calls the operations of ``ClientApi`` (the contract). So it works
-the same over Ray today and over the native implementation of Phase 2.
+the same over a device in this process and over one reached through its
+control port.
 
 * It is meant to listen on 127.0.0.1 only: it is the user's own device, not a
   service for others (``source/composition/web.py`` binds it there).
 * The pages are static files in ``static/``. They talk to this server in JSON.
-* A ``ClientApi`` call blocks (on Ray it is a remote call to the device's
-  actor), so each one runs in a worker thread and never stalls the event loop.
+* A ``ClientApi`` call blocks (it is a remote call to the device's control
+  port), so each one runs in a worker thread and never stalls the event loop.
 * Every request that changes something (``POST`` under ``/api/``) must be JSON
   and, when the browser says where it comes from (``Origin``), come from this
   same server. A page from another site cannot send JSON here without the

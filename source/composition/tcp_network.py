@@ -1,8 +1,8 @@
-"""Clients over TCP: the deployment a device joins, without Ray.
+"""Clients over TCP: the deployment a device joins.
 
-``TcpNetwork`` is the ``Network`` of phase 2, the counterpart of
-``RayNetwork``: the service nodes are reached through ``TcpNodeGateway`` and
-other devices through ``TcpPeerTransport``.
+``TcpNetwork`` is the ``Network`` of the cluster: the service nodes are
+reached through ``TcpNodeGateway`` and other devices through
+``TcpPeerTransport``.
 
 ONE ``RpcClient`` serves the whole device: the gateway and every transport
 use it, so the connections to the nodes and to other devices are reused, and

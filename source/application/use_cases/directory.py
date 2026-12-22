@@ -18,7 +18,7 @@ Logs (see ``docs/logging.md``), once per publication, where it is decided:
 or UNCHANGED, or ``record.rejected`` (WARNING) with the ``reason``. Both carry
 ``user`` and ``version`` when the record has them with the right type.
 
-Depends only on ports and the domain: no Ray, no SQLite.
+Depends only on ports and the domain: no network, no SQLite.
 """
 
 from __future__ import annotations

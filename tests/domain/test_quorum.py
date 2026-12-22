@@ -80,7 +80,6 @@ def test_read_targets_never_include_dead_nodes() -> None:
 def test_a_read_needs_the_read_quorum_or_every_node_if_there_are_fewer() -> None:
     assert answers_needed(3, asked=5) == 3
     assert answers_needed(3, asked=2) == 2
-    assert answers_needed(None, asked=5) == 5  # no read quorum: every node
 
 
 def test_quorum_counts_distinct_ok_nodes() -> None:

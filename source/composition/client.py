@@ -2,16 +2,16 @@
 
 A client needs two kinds of things:
 
-* **Local to the device**: its store (in memory, or a SQLite file), its
-  cryptography and a clock. ``ClientSettings`` chooses them.
+* **Local to the device**: its store, its cryptography and a clock. The
+  process that runs the device opens them; ``ClientSettings`` chooses the
+  cost of the cryptography and the client's policies.
 * **The network it joins**: the service nodes (a ``NodeGatewayPort``) and the
   way to reach other clients directly (``peers_for``). That is a ``Network``.
 
-``Network`` is the extension point between deployments. ``RayNetwork``
-(``ray_network.py``) implements it over a Ray cluster and ``TcpNetwork``
-(``tcp_network.py``) over our own RPC; another deployment only has to provide
-the same two members, and nothing else changes: not ``ClientApp``, not the
-interface.
+``Network`` is the extension point between deployments. ``TcpNetwork``
+(``tcp_network.py``) implements it over our own RPC; another deployment only
+has to provide the same two members, and nothing else changes: not
+``ClientApp``, not the interface.
 
 This package is the only place allowed to know every layer.
 """
@@ -21,14 +21,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from pathlib import Path
 from typing import Protocol
 
 from nacl import pwhash
 
-from source.adapters.memory.local_store import MemoryLocalStore
 from source.adapters.system.crypto import NaClCrypto
-from source.adapters.system.sqlite.sqlite_local_store import SqliteLocalStore
 from source.application.ports.clock import ClockPort
 from source.application.ports.crypto import CryptoPort
 from source.application.ports.local_store import LocalStorePort
@@ -44,7 +41,6 @@ __all__ = [
     "Network",
     "build_client",
     "make_crypto",
-    "make_store",
     "valid_device_name",
 ]
 
@@ -79,15 +75,12 @@ class ClientSettings:
     """Device-local choices for a client.
 
     Attributes:
-        data_dir: folder for the devices' SQLite files (``<name>.db``). None
-            keeps everything in memory: it is lost when the process ends.
         kdf: cost of protecting the private key with the password.
         policy: how often the client does its periodic network work.
-        quorum: replicas and write quorum; None keeps the default of
-            phase 2 (5 replicas, accepted with 3).
+        quorum: replicas and quorums; None keeps the default (5 replicas,
+            3 to accept a write and 3 to answer a read).
     """
 
-    data_dir: Path | None = None
     kdf: KdfStrength = KdfStrength.SECURE
     policy: ClientPolicy = field(default_factory=ClientPolicy)
     quorum: QuorumPolicy | None = None
@@ -105,22 +98,6 @@ def make_crypto(kdf: KdfStrength) -> CryptoPort:
             opslimit=pwhash.argon2id.OPSLIMIT_MIN, memlimit=pwhash.argon2id.MEMLIMIT_MIN
         )
     return NaClCrypto()
-
-
-def make_store(settings: ClientSettings, name: str) -> LocalStorePort:
-    """The local store of device ``name``: a SQLite file, or memory.
-
-    Raises:
-        ValueError: ``name`` is not a valid device name.
-    """
-    if not valid_device_name(name):
-        raise ValueError(
-            "a device name is 1 to 32 lowercase letters, digits, '-' or '_', "
-            "starting with a letter or digit"
-        )
-    if settings.data_dir is None:
-        return MemoryLocalStore()
-    return SqliteLocalStore(settings.data_dir / f"{name}.db")
 
 
 def build_client(

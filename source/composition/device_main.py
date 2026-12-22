@@ -1,4 +1,4 @@
-"""Start one device as its own process (phase 2, without Ray).
+"""Start one device as its own process.
 
     python -m source.composition.device_main --device alice
     python -m source.composition.device_main --device bob --config config/other.json

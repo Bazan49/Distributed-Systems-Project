@@ -14,7 +14,7 @@ from source.domain.outgoing_status import OutgoingStatus
 class LocalStorePort(Protocol):
     """Everything the CLIENT persists on the user's device.
 
-    Phase 1 adapter: SQLite. It is the source of truth for the user's chat
+    Adapter: SQLite. It is the source of truth for the user's chat
     history: no service node keeps history. Every write must be durable when
     the method returns. The store only stores: status transitions are decided
     by the domain (``outgoing_status.advance``) and passed in.

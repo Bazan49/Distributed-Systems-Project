@@ -1,7 +1,7 @@
 """Read the JSON Lines logs as short, aligned lines; follow one message across processes.
 
     # live, while a client runs (in another terminal)
-    tail -f logs/client-alice.jsonl | python tools/logview.py
+    tail -f logs/device-alice.jsonl | python tools/logview.py
 
     # every process merged in time order (nodes and clients)
     python tools/logview.py logs/*.jsonl
