@@ -1,4 +1,4 @@
-"""The screens of the CLI, with a scripted user and real clients (no Ray).
+"""The screens of the CLI, with a scripted user and real clients.
 
 Alice uses the interface; the other users act through their clients
 directly, at the moment the script says (a function in the script).

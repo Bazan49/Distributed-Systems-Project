@@ -535,11 +535,6 @@ def test_reads_end_with_three_answers_or_with_every_live_node() -> None:
     assert reads_with(None, dead=3) == [2, 2]  # only 2 left: both are needed
 
 
-def test_without_a_read_quorum_reads_wait_for_every_node() -> None:
-    """``read_quorum=None``, as on Ray (phase 1)."""
-    assert reads_with(QuorumPolicy(read_quorum=None)) == [5, 5]
-
-
 # ======== logs: quorum.write / quorum.write_failed (docs/logging.md) ========
 @pytest.fixture
 def debug_logs(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:

@@ -1,7 +1,7 @@
 """TcpNodeGateway against real nodes on free ports.
 
 Acceptance criterion (task 1B.5): it passes the contract of the port, the
-same ``NodeGatewayContract`` the in-memory and Ray gateways pass. Each node
+same ``NodeGatewayContract`` the in-memory gateway passes. Each node
 is a real ``ServiceNode`` with its SQLite files, served by ``NodeServer`` on
 a free port of 127.0.0.1.
 

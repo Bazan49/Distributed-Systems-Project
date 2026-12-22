@@ -1,7 +1,7 @@
 """TcpPeerTransport: direct delivery between devices over real sockets.
 
 Acceptance criterion: it passes the contract of the port (the same
-``PeerTransportContract`` as the in-memory and Ray transports), and over it
+``PeerTransportContract`` as the in-memory transport), and over it
 an acknowledgement signed by someone else does not count as delivered.
 
 Plus what the contract cannot see: the deadline, bytes that are not an

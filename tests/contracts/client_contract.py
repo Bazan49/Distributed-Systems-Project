@@ -3,8 +3,7 @@
 What a user can do, and what they must observe, whatever runs underneath:
 create an identity, log in, add a contact, send, receive, read the history.
 The tests only use ``ClientApi``, the operations of the interface, so the
-same suite runs against every deployment: in memory, on Ray (Phase 1), and
-on the native implementation of Phase 2.
+same suite can run against every deployment: in memory, or on real devices.
 
 Each implementation provides a ``ClientHarness`` through a ``harness``
 fixture: it hands out new devices and lets time pass until something is

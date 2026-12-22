@@ -685,7 +685,7 @@ class LiveSystem:
 
     The cluster is the in-memory gateway, which runs the real node services
     (mailbox and directory), so signatures, leases and quorums are all
-    checked for real. Only Ray is missing.
+    checked for real. Only the network is missing.
     """
 
     def __init__(self) -> None:

@@ -354,8 +354,8 @@ def test_receive_direct_returns_the_receive_result(world: World) -> None:
 
 
 def test_logout_stops_listening_for_direct_envelopes(world: World) -> None:
-    """Checked on the transport itself: with Ray, a listener left behind would
-    keep the actor reachable even though nobody is logged in."""
+    """Checked on the transport itself: a listener left behind would keep the
+    device reachable even though nobody is logged in."""
     calls: list[str] = []
 
     class SpyTransport:

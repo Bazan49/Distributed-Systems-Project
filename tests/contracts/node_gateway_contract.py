@@ -1,7 +1,7 @@
 """Contract every NodeGatewayPort implementation must satisfy.
 
 The port has no way to kill a node, so each adapter's test provides a
-``GatewayHarness`` that does (in memory: a flag; with Ray: ``ray.kill``).
+``GatewayHarness`` that does (in memory: a flag; over TCP: stopping its server).
 The harness also exposes the cluster's clock, so requests and records are
 signed "now" from the nodes' point of view. Nodes use ``FakeCrypto`` in tests.
 """

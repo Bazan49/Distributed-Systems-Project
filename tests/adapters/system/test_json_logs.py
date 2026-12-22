@@ -168,5 +168,5 @@ def test_an_exception_adds_error_and_traceback() -> None:
 
 
 def test_a_third_party_record_is_still_a_valid_line() -> None:
-    out = line(record(None, text="ray worker started"))
-    assert (out["event"], out["message"]) == ("log", "ray worker started")
+    out = line(record(None, text="server started"))
+    assert (out["event"], out["message"]) == ("log", "server started")

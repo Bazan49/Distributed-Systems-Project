@@ -63,7 +63,7 @@ def test_the_database_uses_wal_and_integer_milliseconds(tmp_path: Path) -> None:
 
 
 def test_the_store_can_be_used_from_several_threads(tmp_path: Path) -> None:
-    """A Ray actor may call the store from different threads."""
+    """The RPC server may call the store from different threads."""
     store = SQLiteMailboxStore(tmp_path / "node.db")
     envelopes = [make_envelope() for _ in range(40)]
     with ThreadPoolExecutor(max_workers=8) as pool:

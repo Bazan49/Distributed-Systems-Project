@@ -1,11 +1,10 @@
-"""Tests of ClientHost WITHOUT Ray: what the host adds around the client.
+"""Tests of ClientHost: what the host adds around the client.
 
 The host is a lock, a main loop and a set of calls handed to ``ClientApp``.
 What the client does with those calls is tested in
 ``tests/application/use_cases/test_client_app.py``; here a fake client
-records them, so each test checks only the host. The actor itself (a real
-process, reached by name) is tested with real Ray in
-``ray/test_ray_client_actor.py``.
+records them, so each test checks only the host. The device process that
+runs it is tested in ``tests/composition/test_device_main.py``.
 """
 
 from __future__ import annotations

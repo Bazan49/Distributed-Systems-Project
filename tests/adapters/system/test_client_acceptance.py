@@ -1,10 +1,9 @@
 """The client's acceptance contract, in one process with in-memory adapters.
 
-Each device is a ``ClientHost`` (what the client actor runs) over an
+Each device is a ``ClientHost`` (what a device process runs) over an
 in-memory store; the service nodes and the direct transport are in memory
 too. Time is a fake clock: waiting advances it and lets every device do its
-periodic work, so the suite runs in milliseconds and is deterministic. The
-same contract runs on Ray in ``ray/test_client_acceptance.py``.
+periodic work, so the suite runs in milliseconds and is deterministic.
 """
 
 from __future__ import annotations

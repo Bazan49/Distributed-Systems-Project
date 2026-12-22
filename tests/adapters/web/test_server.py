@@ -1,4 +1,4 @@
-"""The web interface's server, over an in-memory device (no Ray, no network).
+"""The web interface's server, over an in-memory device (no network).
 
 Each request goes through a real aiohttp test server, so routing, the JSON
 checks and the error answers are exercised exactly as the browser sees them.
@@ -182,7 +182,7 @@ def test_a_device_that_does_not_answer_is_a_503(
     device: ClientApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def gone() -> bool:
-        raise ClientUnavailableError("the client actor is gone")
+        raise ClientUnavailableError("the device is gone")
 
     monkeypatch.setattr(device, "is_registered", gone)
     status, _, body = request(device, "GET", "/api/state")
