@@ -11,7 +11,7 @@ not stored anywhere: this service remembers the last state it saw of each
 node and logs a change when it notices it (on a report or a query). A node
 never contacted counts as SUSPECT, like in the domain.
 
-Depends only on ports and the domain: no Ray, no SQLite.
+Depends only on ports and the domain: no network, no SQLite.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ class MembershipService:
         self._see(node, now)
 
     def report_failure(self, node: NodeId) -> None:
-        """Record that ``node`` did not answer (timeout, crash, actor error).
+        """Record that ``node`` did not answer (timeout, crash, error in the node).
 
         Only for nodes that did NOT answer. A ``NodeReply`` with ``ok=False``
         can also mean the node answered and refused the request (bad

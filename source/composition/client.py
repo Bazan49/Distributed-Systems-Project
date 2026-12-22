@@ -77,8 +77,8 @@ class ClientSettings:
     Attributes:
         kdf: cost of protecting the private key with the password.
         policy: how often the client does its periodic network work.
-        quorum: replicas and write quorum; None keeps the default of
-            phase 2 (5 replicas, accepted with 3).
+        quorum: replicas and quorums; None keeps the default (5 replicas,
+            3 to accept a write and 3 to answer a read).
     """
 
     kdf: KdfStrength = KdfStrength.SECURE

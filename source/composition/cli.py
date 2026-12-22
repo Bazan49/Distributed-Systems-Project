@@ -1,4 +1,4 @@
-"""Open the command-line interface of one running device (phase 2, without Ray).
+"""Open the command-line interface of one running device.
 
     python -m source.composition.device_main --device alice   # terminal 1
     python -m source.composition.cli --device alice           # terminal 2

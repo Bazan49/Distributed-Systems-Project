@@ -6,7 +6,7 @@ Survives process restarts. Implements the same contract as the in-memory version
   system: never REAL, never seconds.
 * Write-ahead logging and ``synchronous=FULL``: a deposit acknowledged to the
   client is on disk, and readers do not block the writer.
-* A Ray actor may run calls on more than one thread, so the single connection
+* The RPC server runs calls on more than one thread, so the single connection
   is opened with ``check_same_thread=False`` and every use is serialised by a
   lock. SQLite errors are translated into ``StoreError``.
 * "Oldest first" means order of arrival (``arrival`` autoincrement), not order

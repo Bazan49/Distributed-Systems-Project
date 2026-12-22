@@ -3,8 +3,7 @@
 It is the public API of a device's client (``ClientHost``), so a
 ``ClientHost`` in the same process satisfies it as it is. In another
 process, it is reached through a stub: ``TcpRemoteClient`` calls the
-device's control port, and ``RemoteClient`` calls the actor of a Ray
-cluster.
+device's control port.
 """
 
 from __future__ import annotations

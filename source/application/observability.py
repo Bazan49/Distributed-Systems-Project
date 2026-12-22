@@ -15,7 +15,7 @@ WHO emits an event is not passed by hand. It comes from two layers of
 context, merged into every record:
 
 * the **process context** (``set_process_context``), set once at start-up:
-  ``process``, ``run`` and, in a node or a Ray actor, ``node``;
+  ``process``, ``run`` and, in a node, ``node``;
 * the **call context** (``log_context``), set around a piece of work, for
   example ``client=...`` when several clients share one process (as in
   tests).
@@ -63,7 +63,7 @@ def set_process_context(**fields: object) -> None:
     """Fields added to every event of this process (``None`` removes one).
 
     Call it once at start-up: the composition root sets ``process`` and
-    ``run``; a node or a Ray actor also sets ``node``.
+    ``run``; a node also sets ``node``.
     """
     for key, value in fields.items():
         if value is None:

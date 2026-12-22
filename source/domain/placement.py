@@ -14,7 +14,7 @@ highest scores win. Properties we rely on:
   their preferred nodes change, and each of them just replaces that node with
   the next best one. Nobody else moves.
 
-Pure standard library; no I/O, no Ray.
+Pure standard library; no I/O.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""Start every node and device as a local process, and always stop them (phase 2).
+"""Start every node and device as a local process, and always stop them.
 
     python -m source.composition.launcher                           # the nodes
     python -m source.composition.launcher --device alice --device bob

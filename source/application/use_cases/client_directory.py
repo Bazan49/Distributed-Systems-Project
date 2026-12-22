@@ -28,7 +28,7 @@ Logs (see ``docs/logging.md``), once per publication:
   (0: the user already looks offline), and ``retry_in_ms``, the wait before
   ``renew_if_due`` tries again.
 
-Depends only on ports, other use cases and the domain: no Ray, no SQLite.
+Depends only on ports, other use cases and the domain: no network, no SQLite.
 """
 
 from __future__ import annotations

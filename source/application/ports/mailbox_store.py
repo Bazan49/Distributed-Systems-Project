@@ -9,7 +9,7 @@ from source.domain.records import PutOutcome
 class MailboxStorePort(Protocol):
     """The mailbox queue stored by ONE service node.
 
-    Phase 1 adapter: SQLite. Persistence only: the policies (how long a TTL
+    Adapter: SQLite. Persistence only: the policies (how long a TTL
     is, when to delete, who may read) belong to the mailbox service. The node
     only sees envelopes, never the message content.
 

@@ -1,10 +1,9 @@
-"""TcpNodeGateway: the real ``NodeGatewayPort`` of phase 2, over our own RPC.
+"""TcpNodeGateway: the real ``NodeGatewayPort``, over our own RPC.
 
 The client's quorum logic (``QuorumClient``) only knows the port. This adapter
 sends each port call to the service nodes (``node_server.py``) with
 ``RpcClient`` and turns whatever happens into ``NodeReply`` values. The
-quorum logic never sees a network exception. It does what ``RayNodeGateway``
-did with ``ray.wait``:
+quorum logic never sees a network exception:
 
 1. Every node asked gets its call at the same time, with ONE deadline for
    the whole call (``timeout_ms``).

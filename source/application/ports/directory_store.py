@@ -8,7 +8,7 @@ from source.domain.records import DirectoryRecord
 class DirectoryStorePort(Protocol):
     """The directory records stored by ONE service node.
 
-    Phase 1 adapter: SQLite. Persistence only: signature validation and the
+    Adapter: SQLite. Persistence only: signature validation and the
     "higher version wins" rule are domain logic, applied BEFORE calling ``put``.
 
     The store remembers the highest version ever stored for each user, even

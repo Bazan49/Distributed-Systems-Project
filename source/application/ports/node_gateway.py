@@ -10,16 +10,16 @@ from source.domain.records import DirectoryRecord, NodeReply, PutOutcome
 
 @runtime_checkable
 class NodeGatewayPort(Protocol):
-    """How a client talks to the service nodes. THE port that hides Ray.
+    """How a client talks to the service nodes: THE port that hides the network.
 
-    Phase 1 adapter: Ray actors (``ray.wait`` for "k of n"). Phase 2: our own
-    network protocol. Rules for every method:
+    Adapters: our own RPC over TCP (``TcpNodeGateway``), and one in memory for
+    tests. Rules for every method:
 
     * Every call has a ``timeout_ms`` (integer milliseconds). Nothing may
       block forever.
-    * One node failing (crash, timeout, actor error) is NOT an exception: it is
-      a ``NodeReply`` with ``ok=False``. The quorum logic counts replies; it
-      never sees Ray exceptions.
+    * One node failing (crash, timeout, error in the node) is NOT an
+      exception: it is a ``NodeReply`` with ``ok=False``. The quorum logic
+      counts replies; it never sees network exceptions.
     * A node that REFUSES a request (bad signature, stale or replayed
       request, rejected record) also answers ``ok=False``, with the reason in
       ``error`` and ``refused=True``: it is alive, and membership must not

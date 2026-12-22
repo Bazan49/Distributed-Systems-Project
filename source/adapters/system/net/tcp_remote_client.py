@@ -3,7 +3,7 @@
 How an interface (CLI, web, an experiment) uses a client that runs in another
 process: every method is one RPC call to the device's ``ControlServer``,
 waiting for its answer (a long ``wait_for_change`` is several calls in a
-row). It is the "client stub", as ``RemoteClient`` was with Ray.
+row). It is the "client stub".
 
 * An error the client raised (wrong password, invalid link...) arrives by
   name in the answer and is raised again with its class and its text (a

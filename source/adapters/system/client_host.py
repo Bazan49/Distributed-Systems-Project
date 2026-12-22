@@ -15,9 +15,8 @@ safe, like an app on a phone:
 * it **answers the interface**: register, log in, add contacts, send, read
   the history... each one a call returning plain values.
 
-``ClientHost`` is a plain Python class: it imports nothing of Ray or of the
-network. In phase 1 the Ray actor (``ray/ray_client.py``) runs it; in phase 2
-the device's control server will. Both only carry calls to it.
+``ClientHost`` is a plain Python class: it imports nothing of the network.
+The device's control server runs it and only carries calls to it.
 
 The host does not build the client: it receives a factory, called once
 here, that builds it (stores, cryptography, connections to the nodes) and
@@ -67,7 +66,7 @@ AppFactory = Callable[[threading.RLock], ClientApp]
 
 
 class ClientHost:
-    """One device's client, its lock and its main loop, without Ray.
+    """One device's client, its lock and its main loop.
 
     Args:
         make_app: builds the ``ClientApp``; called once, here.

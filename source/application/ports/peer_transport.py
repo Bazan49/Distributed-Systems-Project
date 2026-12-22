@@ -16,8 +16,9 @@ goes back."""
 class PeerTransportPort(Protocol):
     """Direct client-to-client delivery (used when both users are online).
 
-    Phase 1 adapter: Ray actor to actor. Phase 2: our own connection. The
-    transport only carries bytes: the envelope one way, the receiver's
+    Adapters: a TCP connection to the receiver's device
+    (``TcpPeerTransport``), and one in memory for tests. The transport only
+    carries bytes: the envelope one way, the receiver's
     acknowledgement back. Signing the acknowledgement and checking it belong
     to the application, which holds the keys. A failed
     direct send is a normal outcome, not an error: the delivery policy falls

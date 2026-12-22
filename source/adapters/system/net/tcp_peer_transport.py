@@ -1,6 +1,6 @@
 """``TcpPeerTransport``: direct delivery between devices, over our RPC.
 
-The ``PeerTransportPort`` without Ray. A listening device runs an
+The real ``PeerTransportPort``. A listening device runs an
 ``RpcServer`` with a single method, ``deliver``:
 
 * ``args``: the envelope (``Envelope.to_bytes``);
