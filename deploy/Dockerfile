@@ -20,10 +20,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # The dependencies go first, so a change in the code does not install them
-# again. Their versions come from pyproject.toml. Ray is left out: no node or
-# device uses it.
+# again. Their versions come from pyproject.toml.
 COPY pyproject.toml ./
-RUN python -c "import tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']; print('\n'.join(d for d in deps if not d.startswith('ray')))" > requirements.txt \
+RUN python -c "import tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']; print('\n'.join(deps))" > requirements.txt \
     && pip install -r requirements.txt \
     && rm requirements.txt
 
