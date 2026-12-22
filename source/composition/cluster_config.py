@@ -1,4 +1,4 @@
-"""Read ``config/cluster.json`` for the processes of phase 2 (without Ray).
+"""Read ``config/cluster.json`` for the processes of the cluster.
 
 The file is shared with the launcher. What a node and a device need from it:
 
@@ -17,10 +17,9 @@ Key             Required   Meaning
 ==============  =========  ===================================================
 
 ``clients`` (the devices to start) is read by the launcher
-(``launcher.py``). Other keys (``namespace``, ``ray_address``...) belong to
-the Ray launcher and are not read here. ``version``, ``nodes`` and ``seeds``
-are checked by the domain's ``parse_cluster_map``: the same rules a client
-applies to the list a seed sends.
+(``launcher.py``). ``version``, ``nodes`` and ``seeds`` are checked by the
+domain's ``parse_cluster_map``: the same rules a client applies to the list a
+seed sends.
 """
 
 from __future__ import annotations

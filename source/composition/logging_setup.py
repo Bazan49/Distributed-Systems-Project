@@ -1,19 +1,13 @@
 """Configure logging for one process: JSON Lines to ``<log_dir>/<process>.jsonl``.
 
-Call ``configure_logging`` ONCE, at the start of every process:
+Call ``configure_logging`` ONCE, at the start of every process
+(``node_main``, ``device_main``, the interfaces)::
 
-* a client actor, when it builds its client::
-
-      configure_logging(process=f"client-{device}", device=device)
-
-* a Ray node actor, in its ``__init__`` (each actor is its own process, and
-  the configuration of the driver does NOT reach it)::
-
-      configure_logging(process=f"node-{node_id}", node=str(node_id))
+    configure_logging(process="node-1", node="node-1")
 
 Nothing is written to the console: the console belongs to the users. Each
 record is written and flushed at once, so the file can be followed live
-(``tail -f logs/client-alice.jsonl``). Runs append to the same file, and
+(``tail -f logs/device-alice.jsonl``). Runs append to the same file, and
 two fields of every event tell them apart:
 
 * ``boot``: the boot number of the process, 1 the first time it starts with
@@ -21,18 +15,12 @@ two fields of every event tell them apart:
   ``boot: 2`` and ``logview`` shows it as ``node-1#2``. The last one is kept
   in ``<log_dir>/<process>.boot``, next to the log: the folder is the one
   thing a process keeps across restarts in every setting (a Docker volume,
-  a local folder, the shared folder of the Ray actors).
+  or a local folder).
 * ``run``: a random id of the run, unique even across log folders.
 
 The folder comes from the argument, else from ``P08_LOG_DIR``, else
 ``logs`` in the current directory. The level comes from the argument, else
-from ``P08_LOG_LEVEL``, else ``INFO``. The environment variables exist for
-Ray: a launcher sets them once (``runtime_env={"env_vars": {...}}``) and
-every actor process picks them up, with an ABSOLUTE folder shared by all.
-
-``LogSetup`` is the same call packed as a picklable object: the launcher
-gives it to an actor (a service node), and the actor runs it first thing in
-its ``__init__``, in its own process, and again after every restart.
+from ``P08_LOG_LEVEL``, else ``INFO``.
 """
 
 from __future__ import annotations
@@ -41,7 +29,6 @@ import logging
 import os
 import re
 import secrets
-from dataclasses import dataclass
 from pathlib import Path
 
 from source.adapters.system.json_logs import JsonLinesFormatter
@@ -53,7 +40,6 @@ __all__ = [
     "DIR_ENV_VAR",
     "LEVELS",
     "LEVEL_ENV_VAR",
-    "LogSetup",
     "configure_logging",
 ]
 
@@ -64,7 +50,7 @@ LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 BOOT_SUFFIX = ".boot"  # <log_dir>/<process>.boot keeps the last boot number
 
 # Third-party loggers that would otherwise flood the file.
-_QUIET = ("ray", "asyncio", "urllib3", "grpc")
+_QUIET = ("asyncio",)
 _PROCESS_NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}")
 
 log = get_logger(__name__)
@@ -79,12 +65,12 @@ def configure_logging(
 ) -> Path:
     """Send every log record of this process to ``<log_dir>/<process>.jsonl``.
 
-    Replaces any handler configured before, so calling it again (for example
-    in a restarted Ray actor) does not duplicate lines.
+    Replaces any handler configured before, so calling it again does not
+    duplicate lines.
 
     Args:
         process: names the file and the ``process`` field (``node-2``,
-            ``client-alice``...).
+            ``device-alice``...).
         log_dir: folder of the log files; created if missing.
             Defaults to ``P08_LOG_DIR``, else ``logs``.
         level: ``DEBUG``, ``INFO``, ``WARNING`` or ``ERROR``.
@@ -152,32 +138,3 @@ def _next_boot(path: Path) -> tuple[int, bool]:
     temporary.write_text(f"{boot}\n", encoding="ascii")
     os.replace(temporary, path)
     return boot, unreadable
-
-
-@dataclass(frozen=True)
-class LogSetup:
-    """``configure_logging`` for ANOTHER process, e.g. a Ray actor.
-
-    Plain, picklable data: Ray ships it to the actor, which calls it in its
-    ``__init__``. Give it an ABSOLUTE ``log_dir``: the actor may run with
-    another current directory.
-
-    Attributes:
-        process: names the file and the ``process`` field.
-        log_dir: folder of the log file; None = ``P08_LOG_DIR`` or ``logs``.
-        level: None = ``P08_LOG_LEVEL`` or ``INFO``.
-        context: extra fields of every event of the process (``node=...``).
-    """
-
-    process: str
-    log_dir: str | None = None
-    level: str | None = None
-    context: tuple[tuple[str, str], ...] = ()
-
-    def __call__(self) -> Path:
-        return configure_logging(
-            process=self.process,
-            log_dir=Path(self.log_dir) if self.log_dir is not None else None,
-            level=self.level,
-            **dict(self.context),
-        )

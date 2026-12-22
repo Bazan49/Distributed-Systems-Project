@@ -1,6 +1,6 @@
 """Quorum rules of the client: which nodes to ask and how to combine answers.
 
-Pure standard library: no clock, no I/O, no Ray. The use case
+Pure standard library: no clock, no I/O. The use case
 (``source.application.use_cases.quorum``) calls the nodes and feeds the
 answers here.
 
@@ -88,13 +88,13 @@ def read_targets(
     ]
 
 
-def answers_needed(read_quorum: int | None, asked: int) -> int:
+def answers_needed(read_quorum: int, asked: int) -> int:
     """How many OK answers a read waits for when it asks ``asked`` nodes.
 
     ``read_quorum``, or every node asked if there are fewer (with three
-    nodes down, the two left are all there is). ``None`` waits for every node.
+    nodes down, the two left are all there is).
     """
-    return asked if read_quorum is None else min(read_quorum, asked)
+    return min(read_quorum, asked)
 
 
 def confirmations(replies: Iterable[NodeReply[object]]) -> list[NodeId]:

@@ -1,16 +1,12 @@
-"""Tests of ServiceNode WITHOUT Ray: the logic of the node, in-process.
+"""Tests of ServiceNode: the logic of the node, in-process, without the network.
 
-Nothing here imports Ray (``test_the_node_does_not_import_ray`` checks it).
 A "restart" is what the process that runs the node does: build a NEW
-ServiceNode with the same arguments over the same folder. The restart of the
-Ray actor itself is tested in ``ray/test_ray_node_actor.py``.
+ServiceNode with the same arguments over the same folder.
 """
 
 from __future__ import annotations
 
 import logging
-import subprocess
-import sys
 import threading
 import time
 from collections.abc import Callable
@@ -213,9 +209,9 @@ def test_a_new_incarnation_over_the_same_folder_keeps_every_accepted_item(
     record = signed_record(ALICE, clock.now_ms(), version=3)
     first.deposit(envelope.to_bytes())
     first.publish_record(record)
-    # No close(): Ray does not call it when the process dies.
+    # No close(): a process that dies does not call it.
 
-    second = make_node(tmp_path, clock)  # what Ray does on a restart
+    second = make_node(tmp_path, clock)  # what a restart does
 
     assert bob_collects(second, clock) == [envelope]
     assert second.resolve_record(ALICE.user_id.value).value == record
@@ -312,34 +308,10 @@ def test_list_nodes_leaves_out_peers_this_node_knows_are_dead(
     assert node.list_nodes().value == ["node-1", "node-2"]
 
 
-# ---------------- logs: actor.started (docs/logging.md) ----------------
-def test_the_log_setup_runs_first_and_the_start_is_logged(
+# ---------------- logs: node.started (docs/logging.md) ----------------
+def test_the_start_is_logged(
     tmp_path: Path, clock: ManualClock, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.DEBUG, logger="p08")
-    seen_before_setup: list[list[str]] = []
-
-    def setup() -> None:  # records what had been logged when it ran
-        seen_before_setup.append(event_names(caplog))
-
-    ServiceNode(
-        "node-1",
-        str(tmp_path),
-        crypto=FakeCrypto(),
-        clock=clock,
-        log_setup=setup,
-        purge_interval_ms=None,
-    )
-
-    assert seen_before_setup == [[]]  # it ran once, before any event
-    assert has_event(caplog, "actor.started", node=NodeId("node-1"))
-    assert "actor.restarted" not in event_names(caplog)  # not a restart
-
-
-def test_a_restart_is_logged_as_such(
-    tmp_path: Path, clock: ManualClock, caplog: pytest.LogCaptureFixture
-) -> None:
-    """Whoever runs the node says it is a new incarnation after a crash."""
     caplog.set_level(logging.DEBUG, logger="p08")
     ServiceNode(
         "node-1",
@@ -347,20 +319,8 @@ def test_a_restart_is_logged_as_such(
         crypto=FakeCrypto(),
         clock=clock,
         purge_interval_ms=None,
-        restarted=True,
     ).close()
-    assert has_event(caplog, "actor.restarted", node=NodeId("node-1"))
-    assert "actor.started" not in event_names(caplog)
-
-
-def test_the_node_does_not_import_ray() -> None:
-    """The phase-2 node must run in a process without Ray (task 1B.3)."""
-    code = (
-        "import sys\n"
-        "import source.adapters.system.service_node\n"
-        "assert not any(m == 'ray' or m.startswith('ray.') for m in sys.modules)\n"
-    )
-    subprocess.run([sys.executable, "-c", code], check=True)  # noqa: S603
+    assert has_event(caplog, "node.started", node=NodeId("node-1"))
 
 
 def test_the_node_events_reach_the_log(

@@ -8,7 +8,6 @@
     {"id": "node-5", "address": "127.0.0.1:7105"}
   ],
   "seeds": ["node-1", "node-2", "node-3"],
-  "namespace": "mensajeria",
   "data_dir": "../data/cluster",
   "clients": []
 }

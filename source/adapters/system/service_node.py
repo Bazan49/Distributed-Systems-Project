@@ -6,9 +6,8 @@ One service node wraps the three node-side services:
 * ``DirectoryService`` over a ``SQLiteDirectoryStore`` (users' records);
 * ``MembershipService`` (this node's view of its peers; soft state in memory).
 
-``ServiceNode`` is a plain Python class: it imports nothing of Ray or of the
-network. In phase 1 the Ray actor (``ray/ray_node.py``) runs it; in phase 2
-the RPC server (``net/node_server.py``) will. Both only carry calls to it.
+``ServiceNode`` is a plain Python class: it imports nothing of the network.
+The RPC server (``net/node_server.py``) runs it and only carries calls to it.
 
 Restart: whoever runs the node builds a NEW ``ServiceNode`` with the same
 arguments when its process dies. Everything in memory is lost, but the node
@@ -21,8 +20,9 @@ Wire format (what crosses the process boundary):
   rebuilt here with ``from_bytes``, which strictly validates untrusted input.
   Envelopes go back to the client as bytes too: the client rebuilds and
   validates them, because the node is not trusted either.
-* Directory records travel as ``DirectoryRecord`` objects (they have no byte
-  format yet); ``DirectoryService`` validates their shape anyway.
+* Directory records arrive as ``DirectoryRecord`` objects: the RPC server
+  rebuilds them from their bytes. ``DirectoryService`` validates their shape
+  anyway.
 * Every operation answers a ``NodeReply``. A REFUSAL (malformed input, bad
   signature, replayed request, stale record) is ``ok=False, refused=True``:
   the node is alive. A storage failure is NOT a refusal: it raises, and the
@@ -52,11 +52,9 @@ Logs (purge): ``node.purged`` (DEBUG), with how many ``envelopes`` and
 ``records`` were deleted, only when something was; ``node.purge_failed``
 (ERROR, with the traceback) when a purge failed.
 
-Logs (see ``docs/logging.md``): the node may be its own process, so whoever
-starts it passes ``log_setup`` (the composition's ``LogSetup``), and
-``__init__`` runs it FIRST, before anything can log. Then it logs
-``actor.started`` (INFO), or ``actor.restarted`` (WARNING) when ``restarted``
-says this is a new incarnation after the process died.
+Logs (see ``docs/logging.md``): ``node.started`` (INFO) once its databases
+are open. A restarted node logs it again; the ``boot`` field of its events
+tells the two apart.
 """
 
 from __future__ import annotations
@@ -143,9 +141,7 @@ class ServiceNode:
         suspect_timeout_ms: int = DEFAULT_SUSPECT_TIMEOUT_MS,
         dead_timeout_ms: int = DEFAULT_DEAD_TIMEOUT_MS,
         node_lister: Callable[[], list[NodeId]] | None = None,
-        log_setup: Callable[[], object] | None = None,
         purge_interval_ms: int | None = DEFAULT_PURGE_INTERVAL_MS,
-        restarted: bool = False,
     ) -> None:
         """Open (or create) this node's databases under ``data_dir/node_id/``.
 
@@ -154,25 +150,17 @@ class ServiceNode:
 
         ``node_lister`` gives the other nodes that exist now (for
         ``list_nodes``). ``None``: no other node is known, only this one. The
-        process that runs the node supplies it (the Ray actor: the registered
-        actors).
-
-        ``log_setup`` configures the logging of THIS process; it runs first.
-        None leaves the logging as it is (tests, or a process already set up).
+        process that runs the node supplies it (``node_main``: the other nodes
+        of the configuration).
 
         ``purge_interval_ms``: how often the background thread deletes what
         expired. ``None``: no thread (expired data is still purged once now).
-
-        ``restarted``: this is a new incarnation after the node's process died
-        (logged as ``actor.restarted`` instead of ``actor.started``).
 
         Raises:
             ValueError: ``node_id`` is not a valid NodeId, or
                 ``purge_interval_ms`` is not a positive integer.
             StoreError: a database cannot be opened.
         """
-        if log_setup is not None:
-            log_setup()
         if purge_interval_ms is not None and (
             not is_int(purge_interval_ms) or purge_interval_ms < 1
         ):
@@ -197,10 +185,7 @@ class ServiceNode:
         self._list_registered: Callable[[], list[NodeId]] = (
             node_lister if node_lister is not None else list
         )
-        if restarted:
-            log.warning("actor.restarted", node=self._node)
-        else:
-            log.info("actor.started", node=self._node)
+        log.info("node.started", node=self._node)
         self._purge_safely()  # what expired while this node was down goes now
         if purge_interval_ms is not None:
             self._purger = threading.Thread(

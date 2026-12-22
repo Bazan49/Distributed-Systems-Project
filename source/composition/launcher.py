@@ -32,7 +32,7 @@ The processes run in their own session, so Ctrl+C in the terminal reaches
 only the launcher, which stops them in order. If the launcher itself is
 killed (SIGKILL), nothing can stop them: ``kill`` them by hand.
 
-Devices in the file (the same format as the Ray launcher)::
+Devices in the file::
 
     "clients": [{"id": "alice"}, {"id": "bob", "options": {"kdf": "fast"}}]
 
