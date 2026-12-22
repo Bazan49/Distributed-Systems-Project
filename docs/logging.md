@@ -12,9 +12,9 @@ momento en que ocurre cada evento:
 | Proceso | Archivo |
 |---|---|
 | Nodo de servicio | `logs/node-<n>.jsonl` |
-| Dispositivo de un usuario | `logs/client-<dispositivo>.jsonl` |
-| Interfaz de un usuario | `logs/cli-<dispositivo>.jsonl` |
-| Lanzador de la Fase 2 (`launcher.py`) | `logs/launcher.jsonl` |
+| Dispositivo de un usuario | `logs/device-<dispositivo>.jsonl` |
+| Interfaz de un usuario | `logs/cli-<dispositivo>.jsonl` (terminal) o `logs/web-<dispositivo>.jsonl` (web) |
+| Lanzador de procesos locales (`launcher.py`) | `logs/launcher.jsonl` |
 
 Las ejecuciones se añaden al final del archivo. Cada una lleva su **número de
 arranque** (`boot`: 1, 2, 3…) y un identificador aleatorio (`run`). El último
@@ -22,8 +22,7 @@ número de arranque de cada proceso se guarda junto a su registro, en
 `logs/<proceso>.boot`, así que un nodo que Docker reinicia escribe `boot: 2`
 aunque sea el mismo contenedor. Si ese archivo se pierde o se
 estropea, la cuenta vuelve a empezar en 1 (y se avisa con
-`logging.boot_unreadable` si estaba estropeado). Los experimentos guardan sus registros aparte, en
-`experiments/results/<experimento>/trace/`. Por defecto se registran los
+`logging.boot_unreadable` si estaba estropeado). Por defecto se registran los
 eventos de nivel `INFO` o superior; con la variable de entorno
 `P08_LOG_LEVEL=DEBUG` se registran todos.
 
@@ -51,7 +50,7 @@ tail -f logs/*.jsonl | python -m tools.logview
 ## Formato de un evento
 
 ```json
-{"ts":"2026-11-30T16:41:16.126Z","level":"INFO","logger":"p08.delivery","event":"delivery.mailbox_accepted","pid":13533,"process":"client-sender","boot":3,"run":"544112e6","device":"sender","msg":"d149e05feb919059ca8fa91db46af137","seq":14,"attempt":1}
+{"ts":"2026-11-30T16:41:16.126Z","level":"INFO","logger":"p08.delivery","event":"delivery.mailbox_accepted","pid":13533,"process":"device-sender","boot":3,"run":"544112e6","device":"sender","msg":"d149e05feb919059ca8fa91db46af137","seq":14,"attempt":1}
 ```
 
 | Campo | Contenido |
@@ -128,15 +127,14 @@ como `[redacted]`.
 | `mailbox.collected` / `mailbox.acknowledged` | DEBUG | Un usuario recoge su buzón, o confirma lo recogido para que se borre |
 | `mailbox.request_refused` | WARNING | Un nodo rechaza una petición al buzón (repetida, mal firmada, caducada o de otro usuario) |
 | `node.purged` / `node.purge_failed` | DEBUG / ERROR | Un nodo borra mensajes y registros caducados, o falla al hacerlo |
-| `actor.started` / `actor.restarted` | INFO / WARNING | Un nodo arranca, o Ray lo reinicia tras una caída |
-| `actor.call_timeout` | WARNING | Un nodo no respondió a tiempo a una llamada |
-| `node.call_timeout` | WARNING | Fase 2: un nodo no respondió a tiempo a una llamada por TCP (`method`, `timeout_ms`) |
-| `node.listening` / `node.stopped` | INFO | Fase 2: un nodo empieza a atender en su dirección (`address`), o se detiene |
-| `node.start_failed` | ERROR | Fase 2: un nodo no pudo arrancar (puerto ocupado, base de datos que no abre…) |
-| `launcher.ready` / `launcher.stopped` | INFO | Fase 2: el lanzador tiene todos los procesos listos (`nodes`, `devices`), o los ha detenido todos |
-| `launcher.start_failed` | ERROR | Fase 2: un proceso no arrancó; el lanzador detuvo los que ya había arrancado (`error`) |
-| `launcher.process_exited` | WARNING | Fase 2: un proceso del lanzador terminó sin que nadie lo detuviera (`process`, `code`) |
-| `launcher.killed` | WARNING | Fase 2: un proceso no se detuvo con SIGTERM a tiempo y se mató con SIGKILL (`process`) |
+| `node.started` | INFO | Un nodo abre sus bases de datos y arranca; tras un reinicio aparece otra vez, con otro `boot` |
+| `node.call_timeout` | WARNING | Un nodo no respondió a tiempo a una llamada por TCP (`method`, `timeout_ms`) |
+| `node.listening` / `node.stopped` | INFO | Un nodo empieza a atender en su dirección (`address`), o se detiene |
+| `node.start_failed` | ERROR | Un nodo no pudo arrancar (puerto ocupado, base de datos que no abre…) |
+| `launcher.ready` / `launcher.stopped` | INFO | El lanzador tiene todos los procesos listos (`nodes`, `devices`), o los ha detenido todos |
+| `launcher.start_failed` | ERROR | Un proceso no arrancó; el lanzador detuvo los que ya había arrancado (`error`) |
+| `launcher.process_exited` | WARNING | Un proceso del lanzador terminó sin que nadie lo detuviera (`process`, `code`) |
+| `launcher.killed` | WARNING | Un proceso no se detuvo con SIGTERM a tiempo y se mató con SIGKILL (`process`) |
 | `rpc.bad_frame` | WARNING | Un servidor recibe una trama vacía o demasiado grande (`length`) y cierra la conexión |
 | `rpc.method_failed` | ERROR | Un método falló en el servidor; el cliente solo recibe `node_error`/`internal` |
 | `rpc.busy` | WARNING | Un servidor pasa uno de sus límites de sobrecarga y responde `node_error`/`busy`: `reason` es `connections` (demasiadas conexiones abiertas: se cierra la nueva, con `peer`) o `queue` (demasiadas peticiones esperando un hilo: se rechaza esa, con `peer` y `method`) |
@@ -162,7 +160,6 @@ Solo aparecen en un dispositivo arrancado con `--fault-injection` (ver
 |---|---|---|
 | `logging.configured` | INFO | El proceso empieza a registrar: es el primer evento de cada arranque |
 | `logging.boot_unreadable` | WARNING | El archivo `<proceso>.boot` no tenía un número de arranque válido: la cuenta vuelve a empezar en 1 |
-| `direct.listening` / `direct.stopped` | INFO | El buzón de entrada de un usuario se abre o se cierra |
+| `direct.listening` / `direct.stopped` | INFO | El dispositivo empieza o deja de aceptar envíos directos, al iniciar o cerrar sesión (`endpoint`) |
 | `direct.unreachable` / `direct.not_settled` | DEBUG | Un envío directo no llega o no se confirma: el mensaje va a los buzones |
-| `direct.rejected` | WARNING | El buzón de entrada rechaza un envío |
 | `cli.store_failed` | ERROR | La interfaz no pudo leer o guardar datos del dispositivo |
