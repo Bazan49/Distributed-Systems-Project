@@ -91,6 +91,7 @@ como `[redacted]`.
 | `session.started` / `session.ended` | INFO | El usuario se conecta o se desconecta |
 | `message.queued` | INFO | Un mensaje entra en la cola de salida (`kind`: texto, solicitud, aceptación o acuse) |
 | `delivery.direct_delivered` | INFO | El receptor confirmó el mensaje por la vía directa |
+| `delivery.direct_ack_rejected` | WARNING | Alguien respondió en la dirección del receptor con un acuse que no es suyo (otra firma, otro usuario u otro mensaje): no cuenta como entregado y el mensaje va a los buzones (`endpoint`) |
 | `delivery.mailbox_accepted` | INFO | Dos nodos guardaron el mensaje en los buzones |
 | `delivery.retry_scheduled` | WARNING | El envío falló; se reintentará tras `retry_in_ms` |
 | `delivery.expired` | WARNING | Se agotaron los intentos: el mensaje no se pudo entregar |
@@ -162,4 +163,5 @@ Solo aparecen en un dispositivo arrancado con `--fault-injection` (ver
 | `logging.boot_unreadable` | WARNING | El archivo `<proceso>.boot` no tenía un número de arranque válido: la cuenta vuelve a empezar en 1 |
 | `direct.listening` / `direct.stopped` | INFO | El dispositivo empieza o deja de aceptar envíos directos, al iniciar o cerrar sesión (`endpoint`) |
 | `direct.unreachable` / `direct.not_settled` | DEBUG | Un envío directo no llega o no se confirma: el mensaje va a los buzones |
+| `direct.unreadable_ack` | WARNING | La respuesta a un envío directo no se puede leer como acuse: el mensaje va a los buzones |
 | `cli.store_failed` | ERROR | La interfaz no pudo leer o guardar datos del dispositivo |
