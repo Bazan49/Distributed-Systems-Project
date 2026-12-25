@@ -99,3 +99,44 @@ solo sería la lectura reparadora, que queda fuera de alcance. Pero la prueba
 tiene que asegurarse de leerla, y por eso deja vivos solo 3 nodos, entre
 ellos los dos que tienen la copia vieja. La primera versión de la prueba no
 lo hacía y falló una vez con el CI cargado.
+
+## Partición 2|3
+
+`tests/integration/test_partition.py`
+
+La partición se hace con las reglas de `LocalFaults`: `node-1, node-2,
+alice` a un lado y `node-3, node-4, node-5, bob` al otro. La vía directa
+entre alice y bob también queda cortada.
+
+```mermaid
+flowchart LR
+    subgraph min["Minoría: 2 nodos"]
+        A["alice<br/>sus envíos: queued"]
+        N1[node-1]
+        N2[node-2]
+    end
+    subgraph may["Mayoría: 3 nodos"]
+        B["bob<br/>sus envíos: accepted"]
+        N3[node-3]
+        N4[node-4]
+        N5[node-5]
+    end
+    A --> N1
+    A --> N2
+    B --> N3
+    B --> N4
+    B --> N5
+```
+
+| Momento | Qué comprueba |
+|---|---|
+| Al enviar | Los mensajes de alice quedan `queued`; los de bob, `accepted` |
+| Durante 4 s, con los dos reintentando | Los de alice **nunca** pasan a `accepted` y tienen como mucho 2 copias, las de su lado. Cada mensaje `accepted` de bob tiene al menos 3 copias en disco. Alice no puede recoger los de bob (con 2 nodos no hay quórum de lectura) |
+| Al sanar (`rejoin`) | La cola de alice sale sola; cada uno recibe los mensajes del otro una vez y en orden, y los ve `delivered` |
+
+**«Ningún aceptado con menos de 3 copias» se comprueba en el disco de los
+nodos, no se le cree al dispositivo.** En cada vuelta, para cada mensaje en
+estado `accepted`, se cuenta en cuántos `mailbox.db` está su sobre
+(`copies_of`). Los mensajes de alice sí llegan a los 2 nodos de su lado
+mientras está en cola. Esas copias no cuentan como aceptadas, y al sanar no
+producen duplicados porque el nodo guarda cada `message_id` una sola vez.

@@ -14,7 +14,7 @@ from source.adapters.system.net.tcp_remote_client import TcpRemoteClient
 from source.adapters.system.service_node import MAILBOX_DB
 from source.application.use_cases.client_app import EntryKind
 from source.composition.launcher import LocalCluster
-from source.domain.identifiers import UserId
+from source.domain.identifiers import MessageId, UserId
 from source.domain.outgoing_status import OutgoingStatus
 
 PASSWORD = "password-123"
@@ -41,6 +41,19 @@ def envelopes_on(cluster: LocalCluster, node: str, receiver: UserId) -> int:
             (receiver.value,),
         ).fetchone()
     return int(count)
+
+
+def copies_of(cluster: LocalCluster, message: MessageId) -> int:
+    """On how many nodes' disks the envelope of ``message`` is stored."""
+    count = 0
+    for node in nodes_of(cluster):
+        path = cluster.config.cluster.node_dir() / node / MAILBOX_DB
+        with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
+            row = db.execute(
+                "SELECT 1 FROM mailbox_v2 WHERE message_id = ?", (message.value,)
+            ).fetchone()
+        count += row is not None
+    return count
 
 
 def nodes_of(cluster: LocalCluster) -> list[str]:
@@ -88,6 +101,17 @@ class People:
         who.tick()
         history = who.history(contact)
         return [e.status for e in history if e.status is not None]
+
+    def sent(
+        self, who: TcpRemoteClient, contact: UserId
+    ) -> list[tuple[MessageId, OutgoingStatus]]:
+        """Each message ``who`` sent to ``contact``: its id and its state, in order."""
+        history = who.history(contact)
+        return [
+            (e.message_id, e.status)
+            for e in history
+            if e.message_id is not None and e.status is not None
+        ]
 
     def close(self) -> None:
         self.alice.close()
