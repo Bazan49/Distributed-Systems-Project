@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import inspect
 import json
-import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -21,13 +20,12 @@ from source.adapters.system.net.rpc import RpcClient
 from source.adapters.system.net.tcp_remote_client import TcpRemoteClient
 from source.composition.launcher import LocalCluster, load_launch_config
 from source.composition.local_faults import ClusterFaults, FaultError, LocalFaults
-from source.domain.identifiers import UserId
 from source.domain.node_id import NodeId
 from source.domain.outgoing_status import OutgoingStatus
 from tests.support.local_cluster import LaunchCluster, write_cluster_config
+from tests.support.people import PASSWORD, People, until
 
 NODES = ["node-1", "node-2", "node-3", "node-4", "node-5"]
-PASSWORD = "password-123"
 
 
 # ====================== the same orders in both modes ======================
@@ -215,45 +213,6 @@ def test_logs_gathers_every_process(
 
 
 # ---------------------- alice and bob across a fault ----------------------
-def until(check: Callable[[], bool], what: str, timeout_s: float = 20) -> None:
-    deadline = time.monotonic() + timeout_s
-    while not check():
-        assert time.monotonic() < deadline, f"not in time: {what}"
-        time.sleep(0.1)
-
-
-class People:
-    """alice and bob, registered and contacts of each other."""
-
-    def __init__(self, cluster: LocalCluster) -> None:
-        self.alice = TcpRemoteClient(cluster.control_of("alice"))
-        self.bob = TcpRemoteClient(cluster.control_of("bob"))
-        self.alice_id = self.alice.register("Alice", PASSWORD).user_id
-        self.bob_id = self.bob.register("Bob", PASSWORD).user_id
-        self.alice.add_contact(self.bob.profile().link)
-
-        def bob_has_the_request() -> bool:
-            self.bob.tick()
-            return bool(self.bob.pending_requests())
-
-        until(bob_has_the_request, "bob gets alice's request")
-        self.bob.accept(self.alice_id)
-
-        def alice_sees_bob() -> bool:
-            self.alice.tick()
-            return bool(self.alice.contacts())
-
-        until(alice_sees_bob, "alice sees bob as a contact")
-
-    def got(self, who: TcpRemoteClient, sender: UserId) -> list[str]:
-        who.tick()
-        return [e.body for e in who.history(sender) if e.kind.value == "received"]
-
-    def close(self) -> None:
-        self.alice.close()
-        self.bob.close()
-
-
 def test_a_partition_two_three_keeps_the_minority_waiting(
     local_cluster: LaunchCluster,
 ) -> None:
