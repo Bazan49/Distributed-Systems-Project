@@ -54,7 +54,7 @@ It depends only on ports, the other use cases and the domain: no network, no SQL
 from __future__ import annotations
 
 import random
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from enum import Enum
 
@@ -132,6 +132,9 @@ _STATUS_CHANGES = frozenset(
         DeliveryOutcome.EXPIRED,
     }
 )
+
+# The only kind a conversation shows; contact messages and receipts never count.
+_TEXTS = (MessageKind.TEXT,)
 
 # errors
 
@@ -211,8 +214,9 @@ class HistoryEntry:
     except MISSING ones; ``body`` is empty for MISSING ones.
 
     ``lamport`` is the message's Lamport timestamp, the history's order. A
-    MISSING entry takes the one of the message that follows it, since its own
-    is unknown until it arrives.
+    MISSING entry takes the one of the contact's next text, since its own is
+    unknown until it arrives; after the contact's last text, it goes at the
+    end with the newest one shown.
     """
 
     kind: EntryKind
@@ -444,17 +448,18 @@ class ClientApp:
 
         * Received texts are in the contact's own order (``seq``), so a message
           that arrived late is shown in its place.
-        * A ``seq`` that never arrived, between two that did, is shown as a
-          MISSING entry ("waiting for this message"). Contact and receipt
-          messages share the seq space, so they are used for this and then
-          hidden.
+        * A ``seq`` of the contact that the ordering gave up waiting for (the
+          stream's skipped seqs) is shown as a MISSING entry ("waiting for
+          this message"), right before the contact's next text, or at the end
+          if no text of the contact follows it.
         * The two sides are interleaved by Lamport timestamp, so a reply is
           always after what it answers, even if the wall clocks disagree.
           Ties (two messages written at the same time, without seeing each
           other) go by sender id. Both participants therefore see the same
           order.
 
-        ``limit`` bounds how many messages of EACH side are read.
+        ``limit`` bounds how many texts of EACH side are returned; contact
+        messages and receipts never count.
 
         Raises:
             ValueError: ``limit`` is less than 1.
@@ -464,8 +469,12 @@ class ClientApp:
             raise ValueError("limit must be a positive integer")
         me = session.identity.user_id
         conversation = ConversationId.between(me, contact)
-        received = _received_entries(
-            self._store.list_received(conversation, limit), contact, limit
+        texts = self._store.list_received(conversation, limit, kinds=_TEXTS)
+        stream = self._store.load_inbound_stream(conversation, contact)
+        received, trailing = _received_entries(
+            [m for m in texts if m.sender == contact],
+            frozenset() if stream is None else stream.skipped,
+            whole=len(texts) < limit,
         )
         sent = [
             HistoryEntry(
@@ -477,14 +486,26 @@ class ClientApp:
                 status=m.status,
                 message_id=m.message_id,
             )
-            for m in self._store.list_outgoing(conversation_id=conversation)[-limit:]
-            if m.kind is MessageKind.TEXT
+            for m in self._store.list_outgoing(
+                conversation_id=conversation, kinds=_TEXTS, limit=limit
+            )
         ]
         ordered = sorted(
             [(e, contact) for e in received] + [(e, me) for e in sent],
             key=lambda pair: (pair[0].lamport, pair[1].value, pair[0].seq),
         )
-        return [entry for entry, _ in ordered]
+        entries = [entry for entry, _ in ordered]
+        newest = entries[-1] if entries else None
+        entries.extend(
+            HistoryEntry(
+                EntryKind.MISSING,
+                seq,
+                0 if newest is None else newest.sent_at_ms,
+                0 if newest is None else newest.lamport,
+            )
+            for seq in trailing
+        )
+        return entries
 
     # network
 
@@ -735,39 +756,44 @@ def _changes_status(report: DeliveryReport) -> bool:
 
 
 def _received_entries(
-    messages: Sequence[ReceivedMessage], contact: UserId, limit: int
-) -> list[HistoryEntry]:
-    """Received texts in seq order, with a MISSING entry for every seq that never came.
+    texts: Sequence[ReceivedMessage], skipped: Collection[int], whole: bool
+) -> tuple[list[HistoryEntry], list[int]]:
+    """The contact's texts in seq order, each after the MISSING entries before it.
 
-    If fewer than ``limit`` messages came back, the whole conversation was
-    read, so the gaps are counted from seq 1; otherwise only between the
-    oldest and newest message read.
+    ``skipped`` are the seqs the ordering gave up waiting for. Only those in
+    the part of the conversation that was read are shown: all of them if
+    ``whole`` (every text of the contact was read), otherwise those after the
+    oldest text read. Each one goes right before the contact's next text and
+    takes its timestamps. The ones after the contact's last text have no next
+    text: they come back apart, in seq order, for the caller to put at the end.
     """
-    ordered = sorted((m for m in messages if m.sender == contact), key=lambda m: m.seq)
-    if not ordered:
-        return []
+    ordered = sorted(texts, key=lambda m: m.seq)
+    first = 1 if whole or not ordered else ordered[0].seq
+    shown = sorted(seq for seq in skipped if seq >= first)
     entries: list[HistoryEntry] = []
-    expected = 1 if len(messages) < limit else ordered[0].seq
+    waiting = 0  # index in ``shown`` of the next MISSING entry to place
     for message in ordered:
-        for missing in range(expected, message.seq):
+        while waiting < len(shown) and shown[waiting] < message.seq:
             entries.append(
                 HistoryEntry(
-                    EntryKind.MISSING, missing, message.sent_at_ms, message.lamport
-                )
-            )
-        expected = message.seq + 1
-        if message.kind is MessageKind.TEXT:
-            entries.append(
-                HistoryEntry(
-                    EntryKind.RECEIVED,
-                    message.seq,
+                    EntryKind.MISSING,
+                    shown[waiting],
                     message.sent_at_ms,
                     message.lamport,
-                    message.body,
-                    message_id=message.message_id,
                 )
             )
-    return entries
+            waiting += 1
+        entries.append(
+            HistoryEntry(
+                EntryKind.RECEIVED,
+                message.seq,
+                message.sent_at_ms,
+                message.lamport,
+                message.body,
+                message_id=message.message_id,
+            )
+        )
+    return entries, shown[waiting:]
 
 
 def _log_tick(report: TickReport) -> None:

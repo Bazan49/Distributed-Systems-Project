@@ -317,6 +317,43 @@ class LocalStoreContract:
         with pytest.raises(ValueError):
             store.list_received(FROM_BOB, limit=limit)
 
+    def test_history_can_be_filtered_by_kind_and_the_limit_counts_only_those(
+        self, store: LocalStorePort
+    ) -> None:
+        """With ``kinds``, only those kinds come back, and ``limit`` counts only
+        them: the last texts, even when the newest messages are not texts."""
+        kinds = [
+            MessageKind.CONTACT_ACCEPT,
+            MessageKind.TEXT,
+            MessageKind.RECEIPT,
+            MessageKind.TEXT,
+            MessageKind.RECEIPT,
+            MessageKind.CONTACT_REQUEST,
+        ]
+        messages = [
+            make_received(seq=seq, kind=kind) for seq, kind in enumerate(kinds, start=1)
+        ]
+        for message in messages:
+            store.save_incoming_message(message)
+        texts = [messages[1], messages[3]]
+        assert store.list_received(FROM_BOB, limit=1, kinds=[MessageKind.TEXT]) == [
+            texts[-1]
+        ]
+        assert store.list_received(FROM_BOB, limit=5, kinds={MessageKind.TEXT}) == texts
+        assert store.list_received(FROM_BOB, kinds=(MessageKind.RECEIPT,)) == [
+            messages[2],
+            messages[4],
+        ]
+        assert store.list_received(FROM_BOB, kinds=None) == messages
+
+    def test_an_empty_kind_collection_matches_no_received_message(
+        self, store: LocalStorePort
+    ) -> None:
+        """An empty collection of kinds is a filter that matches nothing
+        (it is NOT the same as ``None``, which means "every kind")."""
+        store.save_incoming_message(make_received())
+        assert store.list_received(FROM_BOB, kinds=[]) == []
+
     # ---------------------------------------------------------------- outbox
 
     def test_an_outgoing_message_can_be_queued_and_read_back(
@@ -486,6 +523,49 @@ class LocalStoreContract:
         self._fill(store)
         found = store.list_outgoing(WITH_BOB, statuses=[Q, E])
         assert [m.seq for m in found] == [1, 2]
+
+    def test_outgoing_can_be_filtered_by_kind(self, store: LocalStorePort) -> None:
+        """Passing kinds returns only messages of any of them; an empty collection
+        matches nothing, and it combines with the other filters."""
+        request = make_outgoing(seq=1, kind=MessageKind.CONTACT_REQUEST, status=D)
+        text = make_outgoing(seq=2, status=D)
+        receipt = make_outgoing(seq=3, kind=MessageKind.RECEIPT, status=Q)
+        later = make_outgoing(seq=4, status=Q)
+        for message in (receipt, text, later, request):
+            store.enqueue_outgoing(message)
+        assert store.list_outgoing(WITH_BOB, kinds=[MessageKind.TEXT]) == [text, later]
+        assert store.list_outgoing(kinds={MessageKind.RECEIPT}) == [receipt]
+        assert store.list_outgoing(kinds=[]) == []
+        assert store.list_outgoing(statuses=[Q], kinds=(MessageKind.TEXT,)) == [later]
+
+    def test_outgoing_limit_keeps_the_last_of_the_listing(
+        self, store: LocalStorePort
+    ) -> None:
+        """``limit`` keeps the last messages that the filters return, in the same
+        order; with a conversation, its newest ones."""
+        first, second, third = (make_outgoing(seq=seq) for seq in (1, 2, 3))
+        receipt = make_outgoing(seq=4, kind=MessageKind.RECEIPT)
+        for message in (third, make_outgoing(receiver=CARLA), receipt, first, second):
+            store.enqueue_outgoing(message)
+        assert store.list_outgoing(WITH_BOB, kinds=[MessageKind.TEXT], limit=2) == [
+            second,
+            third,
+        ]
+        assert store.list_outgoing(WITH_BOB, limit=10) == [
+            first,
+            second,
+            third,
+            receipt,
+        ]
+        assert store.list_outgoing(limit=3) == store.list_outgoing()[-3:]
+
+    @pytest.mark.parametrize("limit", [0, -1, -100])
+    def test_a_non_positive_outgoing_limit_is_rejected(
+        self, store: LocalStorePort, limit: int
+    ) -> None:
+        """A non-positive ``limit`` is rejected, never interpreted as "no limit"."""
+        with pytest.raises(ValueError):
+            store.list_outgoing(WITH_BOB, limit=limit)
 
     # --------------------------------------------------------- due messages
 

@@ -217,6 +217,13 @@ def _decode(build: Callable[[sqlite3.Row], T], row: sqlite3.Row, what: str) -> T
         raise CorruptedStoreError(f"a stored {what} is not valid: {exc}") from exc
 
 
+def _values_json(
+    members: Collection[MessageKind | OutgoingStatus] | None,
+) -> str | None:
+    """A filter for ``json_each``: the members' values as a JSON array; None, no filter."""
+    return None if members is None else json.dumps(sorted(m.value for m in members))
+
+
 # the adapter
 
 
@@ -461,9 +468,12 @@ class SqliteLocalStore(LocalStorePort):
         )
 
     def list_received(
-        self, conversation_id: ConversationId, limit: int = 100
+        self,
+        conversation_id: ConversationId,
+        limit: int = 100,
+        kinds: Collection[MessageKind] | None = None,
     ) -> list[ReceivedMessage]:
-        """Return the last ``limit`` messages of a conversation, oldest first.
+        """Return the last ``limit`` messages of a conversation (of ``kinds``), oldest first.
 
         Raises:
             ValueError: ``limit`` is less than 1.
@@ -478,13 +488,18 @@ class SqliteLocalStore(LocalStorePort):
                 SELECT position, message_id, conversation_id, sender, seq, kind, body,
                        sent_at_ms, received_at_ms, lamport
                 FROM received_messages
-                WHERE conversation_id = ?
+                WHERE conversation_id = :conversation
+                  AND (:kinds IS NULL OR kind IN (SELECT value FROM json_each(:kinds)))
                 ORDER BY position DESC
-                LIMIT ?
+                LIMIT :limit
             )
             ORDER BY position ASC
             """,
-            (conversation_id.value, limit),
+            {
+                "conversation": conversation_id.value,
+                "kinds": _values_json(kinds),
+                "limit": limit,
+            },
         )
         return [_decode(_received_from_row, row, "received message") for row in rows]
 
@@ -718,29 +733,49 @@ class SqliteLocalStore(LocalStorePort):
         self,
         conversation_id: ConversationId | None = None,
         statuses: Collection[OutgoingStatus] | None = None,
+        kinds: Collection[MessageKind] | None = None,
+        limit: int | None = None,
     ) -> list[OutgoingMessage]:
-        """Return outgoing messages, optionally of one conversation and/or statuses.
+        """Return outgoing messages, optionally of one conversation, statuses and kinds.
 
         Sorted by ``(conversation_id, seq)``. ``None`` means "no filter"; an
-        empty collection of statuses matches nothing.
+        empty collection of statuses or kinds matches nothing. ``limit`` keeps
+        only the last ``limit`` of that listing.
+
+        Raises:
+            ValueError: ``limit`` is less than 1.
         """
-        statuses_json = (
-            None if statuses is None else json.dumps(sorted(s.value for s in statuses))
+        if limit is not None and limit < 1:
+            raise ValueError("limit must be at least 1")
+        # A plain equality, not "IS NULL OR", so that SQLite searches the
+        # (conversation_id, seq) index instead of scanning every conversation.
+        conversation = (
+            "TRUE" if conversation_id is None else "conversation_id = :conversation"
         )
         rows = self._fetch_all(
-            """
+            f"""
             SELECT envelope, conversation_id, seq, kind, body, sent_at_ms, lamport,
                    status, attempts, next_attempt_at_ms
-            FROM outgoing_messages
-            WHERE (:conversation IS NULL OR conversation_id = :conversation)
-              AND (:statuses IS NULL OR status IN (SELECT value FROM json_each(:statuses)))
+            FROM (
+                SELECT envelope, conversation_id, seq, kind, body, sent_at_ms, lamport,
+                       status, attempts, next_attempt_at_ms
+                FROM outgoing_messages
+                WHERE {conversation}
+                  AND (:statuses IS NULL
+                       OR status IN (SELECT value FROM json_each(:statuses)))
+                  AND (:kinds IS NULL OR kind IN (SELECT value FROM json_each(:kinds)))
+                ORDER BY conversation_id DESC, seq DESC
+                LIMIT :limit
+            )
             ORDER BY conversation_id, seq
-            """,
+            """,  # noqa: S608 - constant condition
             {
                 "conversation": None
                 if conversation_id is None
                 else conversation_id.value,
-                "statuses": statuses_json,
+                "statuses": _values_json(statuses),
+                "kinds": _values_json(kinds),
+                "limit": -1 if limit is None else limit,
             },
         )
         return [_decode(_outgoing_from_row, row, "outgoing message") for row in rows]

@@ -39,10 +39,11 @@ from source.domain.contact_link import ContactLink
 from source.domain.contacts import ContactState
 from source.domain.direct_ack import DirectAck
 from source.domain.endpoint import Endpoint
-from source.domain.envelope import Envelope, MessageKind
+from source.domain.envelope import Envelope, MessageKind, receipt_body
 from source.domain.identifiers import Alias, ConversationId, MessageId, UserId
 from source.domain.messages import ReceivedMessage
 from source.domain.node_id import NodeId
+from source.domain.ordering import StreamSnapshot
 from source.domain.outgoing_status import OutgoingStatus
 from source.domain.placement import rank_nodes
 
@@ -411,6 +412,34 @@ def test_a_direct_envelope_that_is_not_accepted_falls_back_to_the_mailbox(
 # ---------------- history ----------------
 
 
+def from_contact(
+    conversation: ConversationId,
+    sender: UserId,
+    seq: int,
+    body: str,
+    kind: MessageKind = MessageKind.TEXT,
+    lamport: int | None = None,
+) -> ReceivedMessage:
+    """A message of ``sender``, with its seq as its times and, by default, Lamport."""
+    stamp = seq if lamport is None else lamport
+    return ReceivedMessage(
+        MessageId.new(), conversation, sender, seq, kind, body, seq, seq, stamp
+    )
+
+
+def released(
+    store: MemoryLocalStore, message: ReceivedMessage, next_seq: int, skipped: set[int]
+) -> None:
+    """Store ``message`` as the ordering does: in one step with the stream's new
+    state, which expects ``next_seq`` and gave up waiting for ``skipped``."""
+    store.commit_inbound(
+        message.conversation_id,
+        message.sender,
+        [message],
+        StreamSnapshot(next_seq=next_seq, pending=(), skipped=frozenset(skipped)),
+    )
+
+
 def test_history_shows_a_missing_message_and_fills_it_when_it_arrives(
     world: World,
 ) -> None:
@@ -421,29 +450,18 @@ def test_history_shows_a_missing_message_and_fills_it_when_it_arrives(
     conversation = ConversationId.between(alice.profile().user_id, bob_id)
     store = world.stores["alice"]
     last_seq = max(m.seq for m in store.list_received(conversation))
+    gap, after = last_seq + 1, last_seq + 2
 
-    def arrives(seq: int, body: str) -> None:
-        store.save_incoming_message(
-            ReceivedMessage(
-                MessageId.new(),
-                conversation,
-                bob_id,
-                seq,
-                MessageKind.TEXT,
-                body,
-                seq,
-                seq,
-                seq,
-            )
-        )
-
-    arrives(last_seq + 2, "segundo")
+    # The ordering gave up waiting for ``gap`` and released the one after it.
+    second = from_contact(conversation, bob_id, after, "segundo")
+    released(store, second, next_seq=after + 1, skipped={gap})
     assert texts(alice.history(bob_id)) == [
         (EntryKind.MISSING, ""),
         (EntryKind.RECEIVED, "segundo"),
     ]
 
-    arrives(last_seq + 1, "primero")  # arrives late: shown in its place
+    first = from_contact(conversation, bob_id, gap, "primero")
+    released(store, first, next_seq=after + 1, skipped=set())  # late, in its place
     assert texts(alice.history(bob_id)) == [
         (EntryKind.RECEIVED, "primero"),
         (EntryKind.RECEIVED, "segundo"),
@@ -486,6 +504,87 @@ def test_history_limit(world: World) -> None:
     ]
     with pytest.raises(ValueError):
         alice.history(bob.profile().user_id, limit=0)
+
+
+def test_the_last_texts_are_found_after_a_contact_is_added_again(
+    world: World,
+) -> None:
+    """Re-adding a contact leaves contact messages as the newest of both sides.
+    They do not count, so ``limit=1`` (a conversation preview) still finds the
+    last text of each side."""
+    alice, bob = world.user("alice"), world.user("bob")
+    befriend(alice, bob)
+    world.pass_time(2_000, alice, bob)
+    alice_id, bob_id = alice.profile().user_id, bob.profile().user_id
+    alice.send(bob_id, "hola bob")
+    world.pass_time(2_000, alice, bob)
+    bob.send(alice_id, "hola alice")
+    world.pass_time(2_000, alice, bob)
+    bob.remove_contact(alice_id)
+    bob.add_contact(alice.profile().link)
+    world.pass_time(2_000, alice, bob)
+    assert world.stores["bob"].list_outgoing()[-1].kind is MessageKind.CONTACT_REQUEST
+
+    assert texts(bob.history(alice_id, limit=1)) == [
+        (EntryKind.RECEIVED, "hola bob"),
+        (EntryKind.SENT, "hola alice"),
+    ]
+    assert texts(alice.history(bob_id, limit=1)) == [
+        (EntryKind.SENT, "hola bob"),
+        (EntryKind.RECEIVED, "hola alice"),
+    ]
+
+
+def test_receipts_do_not_count_in_the_history_limit(world: World) -> None:
+    """Bob's receipt for "uno" is the newest message of his side and of Alice's
+    received side; ``limit=1`` still returns the last text of each side."""
+    alice, bob = world.user("alice"), world.user("bob")
+    befriend(alice, bob)
+    world.pass_time(2_000, alice, bob)
+    alice_id, bob_id = alice.profile().user_id, bob.profile().user_id
+    bob.send(alice_id, "hola")
+    bob.logout()
+    alice.send(bob_id, "uno")  # waits in the mailboxes
+    bob.login(PASSWORD)
+    world.pass_time(20_000, alice, bob)  # Bob collects it and sends his receipt
+    conversation = ConversationId.between(alice_id, bob_id)
+    assert world.stores["bob"].list_outgoing()[-1].kind is MessageKind.RECEIPT
+    assert world.stores["alice"].list_received(conversation)[-1].kind is (
+        MessageKind.RECEIPT
+    )
+
+    assert texts(bob.history(alice_id, limit=1)) == [
+        (EntryKind.SENT, "hola"),
+        (EntryKind.RECEIVED, "uno"),
+    ]
+    assert texts(alice.history(bob_id, limit=1)) == [
+        (EntryKind.RECEIVED, "hola"),
+        (EntryKind.SENT, "uno"),
+    ]
+
+
+def test_a_gap_before_the_texts_read_is_not_shown(world: World) -> None:
+    """Seq 2 was given up on. Reading only the last two of Bob's texts (4 and 5)
+    leaves it out; reading them all shows it before seq 3."""
+    alice, bob = world.user("alice"), world.user("bob")
+    befriend(alice, bob)
+    bob_id = bob.profile().user_id
+    conversation = ConversationId.between(alice.profile().user_id, bob_id)
+    store = world.stores["alice"]
+    for seq, body in ((3, "tres"), (4, "cuatro"), (5, "cinco")):
+        message = from_contact(conversation, bob_id, seq, body)
+        released(store, message, next_seq=seq + 1, skipped={2})
+
+    assert texts(alice.history(bob_id, limit=2)) == [
+        (EntryKind.RECEIVED, "cuatro"),
+        (EntryKind.RECEIVED, "cinco"),
+    ]
+    assert texts(alice.history(bob_id)) == [
+        (EntryKind.MISSING, ""),
+        (EntryKind.RECEIVED, "tres"),
+        (EntryKind.RECEIVED, "cuatro"),
+        (EntryKind.RECEIVED, "cinco"),
+    ]
 
 
 # ---------------- delivery receipts ----------------
@@ -633,15 +732,44 @@ def test_a_missing_entry_takes_the_timestamp_of_the_message_after_it(
     world.pass_time(2_000, alice, bob)
     bob_id = bob.profile().user_id
     conversation = ConversationId.between(alice.profile().user_id, bob_id)
-    alice._store.save_incoming_message(  # seq 2 never came; seq 3 did
-        ReceivedMessage(
-            MessageId.new(), conversation, bob_id, 3, MessageKind.TEXT, "tres", 0, 0, 9
-        )
-    )
+    third = from_contact(conversation, bob_id, 3, "tres", lamport=9)
+    released(world.stores["alice"], third, next_seq=4, skipped={2})  # 2 never came
 
-    missing, third = alice.history(bob_id)[-2:]
+    missing, shown = alice.history(bob_id)[-2:]
     assert (missing.kind, missing.lamport) == (EntryKind.MISSING, 9)
-    assert (third.body, third.lamport) == ("tres", 9)
+    assert (shown.body, shown.lamport) == ("tres", 9)
+
+
+def test_a_missing_entry_after_the_contacts_last_text_goes_at_the_end(
+    world: World,
+) -> None:
+    """No text of Bob follows the gap (only a receipt did): the MISSING entry has
+    no next text to stand before, so it is shown last, after newer texts too."""
+    alice, bob = world.user("alice"), world.user("bob")
+    befriend(alice, bob)
+    world.pass_time(2_000, alice, bob)
+    alice_id, bob_id = alice.profile().user_id, bob.profile().user_id
+    conversation = ConversationId.between(alice_id, bob_id)
+    store = world.stores["alice"]
+    released(store, from_contact(conversation, bob_id, 2, "uno"), 3, set())
+    receipt = from_contact(
+        conversation,
+        bob_id,
+        4,
+        receipt_body([MessageId.new()]),
+        kind=MessageKind.RECEIPT,
+    )
+    released(store, receipt, next_seq=5, skipped={3})
+    alice.send(bob_id, "¿sigues ahí?")
+
+    history = alice.history(bob_id)
+
+    assert texts(history) == [
+        (EntryKind.RECEIVED, "uno"),
+        (EntryKind.SENT, "¿sigues ahí?"),
+        (EntryKind.MISSING, ""),
+    ]
+    assert history[-1].seq == 3
 
 
 # ---------------- tick ----------------
