@@ -4,6 +4,7 @@ from collections.abc import Collection, Sequence
 from typing import Protocol, runtime_checkable
 
 from source.domain.contacts import Contact, ContactState
+from source.domain.envelope import MessageKind
 from source.domain.identifiers import ConversationId, MessageId, UserId
 from source.domain.identity import LocalIdentity
 from source.domain.messages import InboundState, OutgoingMessage, ReceivedMessage
@@ -132,13 +133,20 @@ class LocalStorePort(Protocol):
         ...
 
     def list_received(
-        self, conversation_id: ConversationId, limit: int = 100
+        self,
+        conversation_id: ConversationId,
+        limit: int = 100,
+        kinds: Collection[MessageKind] | None = None,
     ) -> list[ReceivedMessage]:
         """Return the last ``limit`` messages stored for a conversation.
 
         The result is in storage order, oldest first. Storage order is
         delivery order: the ordering domain decides WHEN a message is stored,
         so the store never reorders. Defaults to the last 100.
+
+        ``kinds`` keeps only the messages of those kinds, and ``limit`` counts
+        only them: with ``kinds=(MessageKind.TEXT,)``, the last ``limit``
+        texts. ``None`` means every kind; an empty collection matches nothing.
 
         Raises:
             ValueError: ``limit`` is less than 1.
@@ -180,11 +188,18 @@ class LocalStorePort(Protocol):
         self,
         conversation_id: ConversationId | None = None,
         statuses: Collection[OutgoingStatus] | None = None,
+        kinds: Collection[MessageKind] | None = None,
+        limit: int | None = None,
     ) -> list[OutgoingMessage]:
-        """Return outgoing messages, optionally of one conversation and/or in the given statuses.
+        """Return outgoing messages, optionally of one conversation, statuses and kinds.
 
         Sorted by ``(conversation_id, seq)``. ``None`` means "no filter"; an
-        empty collection of statuses matches nothing.
+        empty collection of statuses or kinds matches nothing. ``limit`` keeps
+        only the last ``limit`` of that listing, still in that order: with a
+        conversation, its last ``limit`` messages; ``None``, all of them.
+
+        Raises:
+            ValueError: ``limit`` is less than 1.
         """
         ...
 

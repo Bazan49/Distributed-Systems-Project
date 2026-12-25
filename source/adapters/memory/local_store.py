@@ -12,6 +12,7 @@ from collections.abc import Collection, Sequence
 
 from source.application.ports.errors import AlreadyExistsError, NotFoundError
 from source.domain.contacts import Contact, ContactState
+from source.domain.envelope import MessageKind
 from source.domain.identifiers import ConversationId, MessageId, UserId
 from source.domain.identity import LocalIdentity
 from source.domain.messages import (
@@ -146,13 +147,20 @@ class MemoryLocalStore:
         return self._received.get(message_id)
 
     def list_received(
-        self, conversation_id: ConversationId, limit: int = 100
+        self,
+        conversation_id: ConversationId,
+        limit: int = 100,
+        kinds: Collection[MessageKind] | None = None,
     ) -> list[ReceivedMessage]:
-        """Return the last ``limit`` messages of a conversation, oldest first."""
+        """Return the last ``limit`` messages of a conversation (of ``kinds``), oldest first."""
         if limit < 1:
             raise ValueError("limit must be at least 1")
+        wanted = None if kinds is None else set(kinds)
         messages = [
-            m for m in self._received.values() if m.conversation_id == conversation_id
+            m
+            for m in self._received.values()
+            if m.conversation_id == conversation_id
+            and (wanted is None or m.kind in wanted)
         ]
         return messages[-limit:]
 
@@ -203,20 +211,28 @@ class MemoryLocalStore:
         self,
         conversation_id: ConversationId | None = None,
         statuses: Collection[OutgoingStatus] | None = None,
+        kinds: Collection[MessageKind] | None = None,
+        limit: int | None = None,
     ) -> list[OutgoingMessage]:
-        """Return outgoing messages, optionally of one conversation and/or in the given statuses.
+        """Return outgoing messages, optionally of one conversation, statuses and kinds.
 
         Sorted by ``(conversation_id, seq)``. ``None`` means "no filter"; an
-        empty collection of statuses matches nothing.
+        empty collection of statuses or kinds matches nothing. ``limit`` keeps
+        only the last ``limit`` of that listing.
         """
+        if limit is not None and limit < 1:
+            raise ValueError("limit must be at least 1")
         wanted = None if statuses is None else set(statuses)
+        wanted_kinds = None if kinds is None else set(kinds)
         found = [
             m
             for m in self._outgoing.values()
             if (conversation_id is None or m.conversation_id == conversation_id)
             and (wanted is None or m.status in wanted)
+            and (wanted_kinds is None or m.kind in wanted_kinds)
         ]
-        return sorted(found, key=lambda m: (m.conversation_id, m.seq))
+        ordered = sorted(found, key=lambda m: (m.conversation_id, m.seq))
+        return ordered if limit is None else ordered[-limit:]
 
     def list_due_outgoing(self, now_ms: int, limit: int = 100) -> list[OutgoingMessage]:
         """Return up to ``limit`` messages that should be (re)sent now.
