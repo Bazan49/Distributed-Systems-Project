@@ -162,6 +162,22 @@
       return last.kind === 'sent' ? `Tú: ${last.body}` : last.body;
     }
 
+    // The last line under the alias; if it is mine, its state goes first, as in the chat.
+    function previewLine(last) {
+      const line = el('span', 'flex items-center gap-1 min-w-0 font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant');
+      const s = last && last.kind === 'sent' ? STATUS[last.status] : undefined;
+      if (s) {
+        const mark = el('span', 'inline-flex items-center shrink-0');
+        if (last.status === 'expired') mark.className += ' text-light-error dark:text-dark-error';
+        mark.title = s.text;
+        mark.setAttribute('aria-label', s.text);
+        mark.append(icon(s.icon, 15));
+        line.append(mark);
+      }
+      line.append(el('span', 'truncate', preview(last)));
+      return line;
+    }
+
     async function loadSidebar() {
       const data = await api('/api/conversations');
       const nav = $('conversation-list');
@@ -179,7 +195,7 @@
         const text = el('span', 'min-w-0 flex-1');
         text.append(
           el('span', 'block font-title text-title-md truncate', c.alias),
-          el('span', 'block font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate', preview(c.last)),
+          previewLine(c.last),
         );
         row.append(avatar, text);
         row.addEventListener('click', () => { window.location.hash = c.user_id; });
