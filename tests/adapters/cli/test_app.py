@@ -340,6 +340,59 @@ def test_my_message_is_redrawn_when_its_state_changes(world: World) -> None:
     assert any(line.endswith("Tú: ¿estás?   ✓ en los buzones") for line in out.lines)
 
 
+def test_messages_that_could_not_be_delivered_are_sent_again_on_request(
+    world: World,
+) -> None:
+    """What it does: Alice writes to Bob while no node answers and Bob is
+    offline, until the message can no longer be delivered. The nodes come
+    back, Bob logs in, and Alice types /reintentar in the conversation.
+
+    What it checks: the conversation shows the failure and how to retry; the
+    retry sends that message, which reaches Bob once and shows as delivered.
+    """
+    alice, bob = world.user("Alice"), world.user("Bob")
+    befriend(alice, bob)
+    alice_id, bob_id = alice.profile().user_id, bob.profile().user_id
+    bob.logout()
+    for node in NODES:
+        world.gateway.set_down(node)
+    alice.send(bob_id, "¿estás?")
+    for _ in range(60):  # an hour: every attempt fails
+        world.clock.advance(60_000)
+        alice.tick()
+    for node in NODES:
+        world.gateway.set_up(node)
+    world.clock.advance(60_000)
+    alice.tick()  # the membership sees the nodes again
+    bob.login(PASSWORD)
+
+    out = run(alice, "1", "1", "/reintentar", None, "0")
+
+    hint = "Escribe /reintentar para volver a enviar los que no se pudieron entregar."
+    failed = [
+        i
+        for i, line in enumerate(out.lines)
+        if line.endswith("Tú: ¿estás?   ✗ no se pudo entregar")
+    ]
+    retrying = out.lines.index("  ↻ Reintentando 1 mensaje(s)…")
+    assert len(failed) == 1 and failed[0] < retrying
+    assert out.lines.count(hint) == 1
+    assert any(
+        line.endswith("Tú: ¿estás?   ✓✓ entregado") for line in out.lines[retrying:]
+    )
+    assert [e.body for e in bob.history(alice_id)] == ["¿estás?"]
+
+
+def test_retrying_when_nothing_failed_says_so_and_sends_nothing(world: World) -> None:
+    alice, bob = world.user("Alice"), world.user("Bob")
+    befriend(alice, bob)
+    alice.send(bob.profile().user_id, "hola")
+    out = run(alice, "1", "1", "/reintentar", None, "0")
+    assert "No hay mensajes sin entregar en esta conversación." in out.output
+    assert "/reintentar para volver" not in out.output
+    assert [e.body for e in bob.history(alice.profile().user_id)] == ["hola"]
+
+
 def test_the_requests_count_is_read_again_on_entering_the_menu(
     world: World,
 ) -> None:

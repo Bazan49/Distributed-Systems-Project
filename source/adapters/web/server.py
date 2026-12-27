@@ -50,6 +50,10 @@ With the session open:
   its conversation, in order.
 * ``POST /api/conversations/{user_id}/messages`` ``{"body"}``: sends a text;
   ``201`` with its line (and its delivery status).
+* ``POST /api/messages/{message_id}/retry`` sends again a text that could not
+  be delivered (the same message, so it fills its place on the other side);
+  ``200`` with its line. A text that did not expire comes back as it is;
+  ``404`` if no text of ours has that id, or its contact is no longer active.
 * ``GET /api/contacts?state=active`` every contact (or those in one state:
   ``active``, ``incoming_request``, ``outgoing_request``), by alias.
 * ``GET /api/contacts/{user_id}`` one contact, in any state; ``404`` if it
@@ -75,7 +79,7 @@ With the session open:
 
 An error is ``{"field": "alias" | "password" | "body" | "link" | null, "message":
 "..."}`` with ``400`` (bad data or wrong password), ``401`` (no open session),
-``404`` (not an active contact), ``409`` (the device's state does not allow
+``404`` (not an active contact, or no such message), ``409`` (the device's state does not allow
 it: an account that already exists, or none to log in to), ``415`` (not
 JSON), ``403`` (another origin) or ``503`` (the device does not answer).
 """
@@ -114,10 +118,11 @@ from source.application.use_cases.identity import (
 from source.application.use_cases.send_message import (
     ContactNotActiveError,
     UnknownContactError,
+    UnknownMessageError,
 )
 from source.domain.contacts import ContactState
 from source.domain.envelope import MAX_BODY_BYTES
-from source.domain.identifiers import MAX_ALIAS_LENGTH, UserId
+from source.domain.identifiers import MAX_ALIAS_LENGTH, MessageId, UserId
 from source.domain.messages import OutgoingMessage
 
 log = get_logger(__name__)
@@ -151,6 +156,7 @@ def create_app(client: ClientApi) -> web.Application:
     app.router.add_get("/api/conversations", _conversations)
     app.router.add_get("/api/conversations/{user_id}", _conversation)
     app.router.add_post("/api/conversations/{user_id}/messages", _send)
+    app.router.add_post("/api/messages/{message_id}/retry", _retry)
     app.router.add_get("/api/contacts", _list_contacts)
     app.router.add_post("/api/contacts", _add_contact)
     app.router.add_get("/api/contacts/{user_id}", _get_contact)
@@ -323,17 +329,33 @@ async def _send(request: web.Request) -> web.StreamResponse:
         return _error(
             400, "body", f"El mensaje no puede pasar de {MAX_BODY_BYTES} bytes."
         )
-    return web.json_response(
-        {
-            "kind": "sent",
-            "seq": sent.seq,
-            "sent_at_ms": sent.sent_at_ms,
-            "body": sent.body,
-            "status": sent.status.value,
-            "message_id": sent.envelope.message_id.value,
-        },
-        status=201,
-    )
+    return web.json_response(_sent(sent), status=201)
+
+
+async def _retry(request: web.Request) -> web.StreamResponse:
+    try:
+        message_id = MessageId(request.match_info["message_id"])
+    except ValueError:
+        return _error(404, None, "Ese mensaje no existe.")
+    try:
+        sent: OutgoingMessage = await _run(request, "retry", message_id)
+    except UnknownMessageError:
+        return _error(404, None, "Ese mensaje no existe.")
+    except (UnknownContactError, ContactNotActiveError):
+        return _error(404, None, "Ya no es un contacto activo.")
+    return web.json_response(_sent(sent))
+
+
+def _sent(sent: OutgoingMessage) -> dict[str, Any]:
+    """The line of a text we sent, as the conversation shows it."""
+    return {
+        "kind": "sent",
+        "seq": sent.seq,
+        "sent_at_ms": sent.sent_at_ms,
+        "body": sent.body,
+        "status": sent.status.value,
+        "message_id": sent.envelope.message_id.value,
+    }
 
 
 async def _list_contacts(request: web.Request) -> web.StreamResponse:

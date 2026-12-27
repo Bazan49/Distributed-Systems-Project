@@ -13,7 +13,7 @@ from typing import Protocol, runtime_checkable
 from source.application.use_cases.client_app import HistoryEntry, Profile, TickReport
 from source.application.use_cases.contacts import AddResult, ContactView
 from source.domain.contacts import ContactState
-from source.domain.identifiers import UserId
+from source.domain.identifiers import MessageId, UserId
 from source.domain.messages import OutgoingMessage
 
 __all__ = ["ClientApi", "ClientUnavailableError"]
@@ -45,6 +45,7 @@ class ClientApi(Protocol):
 
     # conversations
     def send(self, to: UserId, body: str) -> OutgoingMessage: ...
+    def retry(self, message_id: MessageId) -> OutgoingMessage: ...
     def history(self, contact: UserId, limit: int = 50) -> list[HistoryEntry]: ...
 
     # network: one round of periodic work (None if nobody is logged in)

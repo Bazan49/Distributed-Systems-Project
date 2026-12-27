@@ -11,7 +11,8 @@ Sending is split in two on purpose:
 
 Because the envelope is final once queued, every retry resends exactly the
 same bytes with the same ``MessageId``, which is what lets the receiver and
-the mailboxes suppress duplicates.
+the mailboxes suppress duplicates. That holds too when the user retries a
+text that expired (``requeue``): the same envelope goes back to the outbox.
 
 Order of the protections (encrypt-then-sign):
 
@@ -25,6 +26,8 @@ Order of the protections (encrypt-then-sign):
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from source.application.observability import get_logger
 from source.application.ports.clock import ClockPort
 from source.application.ports.crypto import CryptoPort
@@ -34,13 +37,14 @@ from source.domain.contacts import Contact, ContactState
 from source.domain.envelope import Envelope, MessageContent, MessageKind
 from source.domain.identifiers import ConversationId, MessageId, UserId
 from source.domain.messages import OutgoingMessage
-from source.domain.outgoing_status import OutgoingStatus
+from source.domain.outgoing_status import OutgoingStatus, can_retry
 
 __all__ = [
     "ContactNotActiveError",
     "SendError",
     "SendMessageService",
     "UnknownContactError",
+    "UnknownMessageError",
 ]
 
 log = get_logger(__name__)
@@ -58,6 +62,10 @@ class UnknownContactError(SendError):
 
 class ContactNotActiveError(SendError):
     """The receiver is a contact, but the contact request is not accepted yet."""
+
+
+class UnknownMessageError(SendError):
+    """No text with that id was sent from this device."""
 
 
 # use case
@@ -96,6 +104,56 @@ class SendMessageService:
         """
         if session.user_id == receiver:
             raise ValueError("cannot send a message to yourself")
+        contact = self._active_contact(receiver)
+        return self.queue(session, contact, MessageKind.TEXT, body)
+
+    def requeue(self, message_id: MessageId) -> OutgoingMessage | None:
+        """Queue an expired text again, exactly as it was; return it as stored.
+
+        The same envelope goes back to the outbox (same id, same ``seq``, same
+        bytes), with no attempts yet and due at once. So if it gets through
+        this time, the receiver files it in its place in the conversation,
+        filling the gap it left; and if it had arrived after all, the receiver
+        drops the copy by its id.
+
+        Returns None, and changes nothing, if the text is not EXPIRED (still
+        being tried, accepted, delivered): retrying twice, or after a late
+        receipt, is harmless.
+
+        Raises:
+            UnknownMessageError: no text with ``message_id`` was sent.
+            UnknownContactError, ContactNotActiveError: the receiver is no
+                longer an active contact (as for ``send_text``).
+        """
+        message = self._store.get_outgoing(message_id)
+        if message is None or message.kind is not MessageKind.TEXT:
+            raise UnknownMessageError(f"no text {message_id} was sent")
+        if not can_retry(message.status):
+            return None
+        self._active_contact(message.receiver)
+        again = replace(
+            message,
+            status=OutgoingStatus.QUEUED,
+            attempts=0,
+            next_attempt_at_ms=None,  # due at once
+        )
+        self._store.update_outgoing(again)
+        log.info(
+            "message.requeued",
+            msg=message.message_id,
+            peer=message.receiver,
+            conv=message.conversation_id,
+            seq=message.seq,
+        )
+        return again
+
+    def _active_contact(self, receiver: UserId) -> Contact:
+        """The contact ``receiver``, who must have accepted the contact request.
+
+        Raises:
+            UnknownContactError: ``receiver`` is not a contact.
+            ContactNotActiveError: the contact request is not accepted yet.
+        """
         contact = self._store.get_contact(receiver)
         if contact is None:
             raise UnknownContactError(f"{receiver} is not a contact")
@@ -103,7 +161,7 @@ class SendMessageService:
             raise ContactNotActiveError(
                 f"the contact request with {receiver} is not accepted yet"
             )
-        return self.queue(session, contact, MessageKind.TEXT, body)
+        return contact
 
     def queue(
         self,

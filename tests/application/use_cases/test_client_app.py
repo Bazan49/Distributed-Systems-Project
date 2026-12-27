@@ -34,7 +34,10 @@ from source.application.use_cases.identity import (
     NotRegisteredError,
 )
 from source.application.use_cases.receive_messages import GapReport
-from source.application.use_cases.send_message import UnknownContactError
+from source.application.use_cases.send_message import (
+    UnknownContactError,
+    UnknownMessageError,
+)
 from source.domain.contact_link import ContactLink
 from source.domain.contacts import ContactState
 from source.domain.direct_ack import DirectAck
@@ -641,6 +644,77 @@ def test_receipts_are_not_shown_in_the_history(world: World) -> None:
 
     assert texts(alice.history(bob_id)) == [(EntryKind.SENT, "uno")]
     assert texts(bob.history(alice_id)) == [(EntryKind.RECEIVED, "uno")]
+
+
+# ---------------- retrying an expired text ----------------
+
+
+def test_a_retried_text_arrives_once_and_fills_the_gap_it_left(world: World) -> None:
+    """What it does: Alice writes "primero" while no node answers and Bob is
+    offline, so it expires; then the nodes come back and she writes
+    "segundo", which Bob gets with a gap before it. Alice retries "primero".
+
+    What it checks: the retry sends the very same message (same id), Bob
+    gets it once, in its place before "segundo", and both end up delivered.
+    """
+    alice, bob = world.user("alice"), world.user("bob")
+    befriend(alice, bob)
+    alice_id, bob_id = alice.profile().user_id, bob.profile().user_id
+    bob.logout()
+    for node in NODES:
+        world.gateway.set_down(node)
+    lost = alice.send(bob_id, "primero")
+    world.pass_time(60 * 60_000, alice, step_ms=60_000)  # every attempt fails
+    assert [e.status for e in alice.history(bob_id)] == [OutgoingStatus.EXPIRED]
+
+    for node in NODES:
+        world.gateway.set_up(node)
+    world.pass_time(10_000, alice)  # the membership sees the nodes again
+    assert alice.send(bob_id, "segundo").status is OutgoingStatus.ACCEPTED
+    bob.login(PASSWORD)
+    world.pass_time(130_000, alice, bob)  # the gap timeout is 2 minutes
+    assert texts(bob.history(alice_id)) == [
+        (EntryKind.MISSING, ""),
+        (EntryKind.RECEIVED, "segundo"),
+    ]
+    changes: list[None] = []
+    alice.add_change_listener(lambda: changes.append(None))
+
+    retried = alice.retry(lost.message_id)
+
+    assert retried.envelope == lost.envelope
+    assert retried.status is OutgoingStatus.DELIVERED  # Bob is online: direct
+    assert changes
+    world.pass_time(20_000, alice, bob)
+    assert texts(bob.history(alice_id)) == [
+        (EntryKind.RECEIVED, "primero"),
+        (EntryKind.RECEIVED, "segundo"),
+    ]
+    assert [e.status for e in alice.history(bob_id)] == [
+        OutgoingStatus.DELIVERED,
+        OutgoingStatus.DELIVERED,
+    ]
+
+
+def test_retrying_a_text_that_did_not_expire_changes_nothing(world: World) -> None:
+    alice, bob = world.user("alice"), world.user("bob")
+    befriend(alice, bob)
+    sent = alice.send(bob.profile().user_id, "hola")
+    assert sent.status is OutgoingStatus.DELIVERED
+    changes: list[None] = []
+    alice.add_change_listener(lambda: changes.append(None))
+
+    assert alice.retry(sent.message_id) == sent
+    assert changes == []
+
+
+def test_retrying_needs_a_text_sent_and_a_session(world: World) -> None:
+    alice = world.user("alice")
+    with pytest.raises(UnknownMessageError):
+        alice.retry(MessageId("ab" * 16))
+    alice.logout()
+    with pytest.raises(NotLoggedInError):
+        alice.retry(MessageId("ab" * 16))
 
 
 # ---------------- Lamport order ----------------

@@ -176,6 +176,7 @@ poder usar la cuenta.
 | `reject` | `user` | `null` |
 | `remove_contact` | `user` | `true` o `false` |
 | `send` | `to`, `body` | el mensaje saliente, con su sobre en base64 |
+| `retry` | `message` | el mismo mensaje saliente, otra vez en cola si había caducado |
 | `history` | `contact`, `limit` | lista de entradas de la conversación |
 | `tick` | vacío | `null` |
 | `wait_for_change` | `after`, `wait_ms` | el número de versión |
@@ -196,7 +197,7 @@ error propio (contraseña incorrecta, contacto desconocido…), el `result` es:
 y el RPC responde `ok: true`. Los nombres posibles son: `wrong_password`,
 `weak_password`, `already_registered`, `not_registered`, `invalid_link`,
 `no_pending_request`, `unknown_contact`, `contact_not_active`,
-`not_logged_in`, `store` e `invalid`. Quien llama lanza esa clase de
+`unknown_message`, `not_logged_in`, `store` e `invalid`. Quien llama lanza esa clase de
 excepción con el mismo texto, y la interfaz reacciona igual que con un
 cliente en su propio proceso. Una subclase llega como la clase de la lista
 a la que pertenece: un `CorruptedStoreError` llega como `StoreError`.

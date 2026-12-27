@@ -6,8 +6,13 @@ traveling in the envelope. The receiver needs no state machine: a received
 message is stored exactly once in its history.
 
     QUEUED ──► ACCEPTED ──► DELIVERED
-       │           │
-       └───────────┴──────► EXPIRED ──► DELIVERED
+     ▲ │           │
+     │ └───────────┴──────► EXPIRED ──► DELIVERED
+     │                         │
+     └── the user retries ─────┘   (``can_retry``)
+
+The way back to QUEUED is not a transition of ``advance``: no network event
+ever moves a message back, only the user's decision to try again.
 """
 
 from __future__ import annotations
@@ -49,3 +54,13 @@ def advance(current: OutgoingStatus, observed: OutgoingStatus) -> OutgoingStatus
     the state. If the transition is legal, advance; if not, keep current.
     """
     return observed if can_transition(current, observed) else current
+
+
+def can_retry(status: OutgoingStatus) -> bool:
+    """May the user send a message in ``status`` again (back to QUEUED)?
+
+    Only an EXPIRED one: the sender stopped trying, so a new round of
+    attempts is the user's call. Any other message is still being tried or
+    has already arrived somewhere.
+    """
+    return status is OutgoingStatus.EXPIRED

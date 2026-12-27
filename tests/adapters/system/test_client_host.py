@@ -25,7 +25,7 @@ from source.adapters.memory.peer_transport import InMemoryPeerNetwork
 from source.adapters.system.client_host import ClientHost
 from source.application.use_cases.client_app import ClientApp, ClientPolicy, Profile
 from source.domain.contacts import ContactState
-from source.domain.identifiers import Alias
+from source.domain.identifiers import Alias, MessageId
 from source.domain.node_id import NodeId
 from source.domain.records import NodeReply
 from tests.adapters.cli.support import NODES, PASSWORD, befriend
@@ -127,6 +127,7 @@ def test_the_factory_is_called_once_with_the_hosts_lock() -> None:
         ("accept", (BOB.user_id,)),
         ("remove_contact", (BOB.user_id,)),
         ("send", (BOB.user_id, "hola")),
+        ("retry", (MessageId("ab" * 16),)),
         ("history", (BOB.user_id, 10)),
     ],
 )

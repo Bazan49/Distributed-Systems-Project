@@ -89,7 +89,10 @@ from source.application.use_cases.receive_messages import (
     ReceiveMessagesService,
     ReceiveResult,
 )
-from source.application.use_cases.send_message import SendMessageService
+from source.application.use_cases.send_message import (
+    SendMessageService,
+    UnknownMessageError,
+)
 from source.domain.canonical import is_int
 from source.domain.contacts import ContactState
 from source.domain.direct_ack import DirectAck
@@ -442,6 +445,28 @@ class ClientApp:
         self._deliver(session)
         stored = self._store.get_outgoing(queued.message_id)
         return stored if stored is not None else queued
+
+    def retry(self, message_id: MessageId) -> OutgoingMessage:
+        """Send an expired text again; return it with its delivery state.
+
+        The same envelope goes back to the outbox (``SendMessageService.requeue``)
+        and a delivery round runs at once, as for ``send``. A text that is not
+        expired comes back as it is, and nothing is sent.
+
+        Raises:
+            NotLoggedInError: nobody is logged in.
+            UnknownMessageError: no text with ``message_id`` was sent.
+            UnknownContactError, ContactNotActiveError: see ``requeue``.
+        """
+        session = self._require_session()
+        requeued = self._sender.requeue(message_id)
+        if requeued is not None:
+            self._changed()  # its line no longer says it could not be delivered
+            self._deliver(session)
+        stored = self._store.get_outgoing(message_id)
+        if stored is None:  # requeue found it: only a store that lost it
+            raise UnknownMessageError(f"no text {message_id} was sent")
+        return stored
 
     def history(self, contact: UserId, limit: int = 50) -> list[HistoryEntry]:
         """The conversation with ``contact``: texts from both sides, oldest first.

@@ -32,6 +32,7 @@ from source.application.use_cases.identity import (
 from source.application.use_cases.send_message import (
     ContactNotActiveError,
     UnknownContactError,
+    UnknownMessageError,
 )
 from source.domain.contacts import ContactState
 from source.domain.identifiers import UserId
@@ -170,6 +171,7 @@ def describe_error(exc: Exception, invalid_value: str | None = None) -> str | No
             ContactNotActiveError,
             "Ese contacto todavía no ha aceptado: aún no podéis hablar.",
         ),
+        (UnknownMessageError, "Ese mensaje ya no está en este dispositivo."),
         (NotLoggedInError, "La sesión se cerró: vuelve a iniciar sesión."),
         (StoreError, "No se pudo leer o guardar en este dispositivo."),
     ]

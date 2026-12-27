@@ -52,7 +52,7 @@ from source.application.use_cases.client_app import (
 )
 from source.application.use_cases.contacts import AddResult, ContactView
 from source.domain.contacts import ContactState
-from source.domain.identifiers import UserId
+from source.domain.identifiers import MessageId, UserId
 from source.domain.messages import OutgoingMessage
 
 __all__ = ["DEFAULT_TICK_INTERVAL_MS", "AppFactory", "ClientHost"]
@@ -207,6 +207,10 @@ class ClientHost:
     def send(self, to: UserId, body: str) -> OutgoingMessage:
         with self._lock:
             return self._app.send(to, body)
+
+    def retry(self, message_id: MessageId) -> OutgoingMessage:
+        with self._lock:
+            return self._app.retry(message_id)
 
     def history(self, contact: UserId, limit: int = 50) -> list[HistoryEntry]:
         with self._lock:

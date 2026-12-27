@@ -458,6 +458,48 @@ def test_a_contact_removed_meanwhile_cannot_be_written(
     assert status == 404
 
 
+def retry(client: ClientApi, message_id: str) -> tuple[int, Any]:
+    status, _, body = request(
+        client, "POST", f"/api/messages/{message_id}/retry", headers=JSON, data="{}"
+    )
+    return status, json.loads(body)
+
+
+def test_retrying_answers_with_the_line_of_that_same_message(pair: Pair) -> None:
+    _, line = send(pair.alice, pair.b_id, "hola")
+    _, body = get_json(pair.alice, f"/api/conversations/{pair.b_id}")
+    assert body["entries"][-1]["message_id"] == line["message_id"]
+
+    status, again = retry(pair.alice, line["message_id"])
+
+    assert status == 200
+    assert (again["kind"], again["body"], again["seq"]) == ("sent", "hola", line["seq"])
+    assert again["message_id"] == line["message_id"]
+
+
+@pytest.mark.parametrize("message_id", ["no-es-un-id", "ab" * 16])
+def test_retrying_a_message_that_is_not_there_is_a_404(
+    pair: Pair, message_id: str
+) -> None:
+    status, body = retry(pair.alice, message_id)
+    assert status == 404
+    assert body["field"] is None
+
+
+def test_a_message_to_someone_no_longer_a_contact_is_not_retried(
+    pair: Pair, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from source.application.use_cases.send_message import ContactNotActiveError
+
+    def refuse(message_id: Any) -> Any:
+        raise ContactNotActiveError("not active")
+
+    monkeypatch.setattr(pair.alice, "retry", refuse)
+    status, body = retry(pair.alice, "ab" * 16)
+    assert status == 404
+    assert body["message"] == "Ya no es un contacto activo."
+
+
 def test_changes_report_the_version_and_wait(pair: Pair) -> None:
     status, body = get_json(pair.alice, "/api/changes?after=-1&timeout=0")
     assert status == 200

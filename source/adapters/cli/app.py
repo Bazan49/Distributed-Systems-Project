@@ -6,7 +6,8 @@ Flow::
          └──► account, logged out ────────► log in ──────────┤
                                                               ▼
                                                          main menu
-        1 conversations   (choose an active contact, then chat)
+        1 conversations   (choose an active contact, then chat; /reintentar
+                           sends again what could not be delivered)
         2 add a contact   (paste their contact link)
         3 pending requests (accept or reject each one)
         4 my contacts     (every contact and its state; remove one)
@@ -51,10 +52,11 @@ from source.adapters.cli.render import (
 )
 from source.application.observability import get_logger
 from source.application.ports.errors import StoreError
-from source.application.use_cases.client_app import HistoryEntry
+from source.application.use_cases.client_app import EntryKind, HistoryEntry
 from source.application.use_cases.contacts import ContactView
 from source.domain.contacts import ContactState
-from source.domain.identifiers import UserId
+from source.domain.identifiers import MessageId, UserId
+from source.domain.outgoing_status import OutgoingStatus
 
 __all__ = ["Cli"]
 
@@ -63,6 +65,10 @@ T = TypeVar("T")
 
 INVALID_ALIAS = "El alias no es válido: de 1 a 64 caracteres, sin espacios al principio ni al final."
 INVALID_BODY = "El mensaje está vacío o es demasiado largo."
+
+# Typed in a conversation, it is not sent: it sends again my texts there that
+# could not be delivered (the same messages, so each fills its place).
+RETRY_COMMAND = "/reintentar"
 
 
 class _Failed:
@@ -342,6 +348,9 @@ class Cli:
                     self._client.tick()
                     self._show_history(view)
                     continue
+                if text.strip() == RETRY_COMMAND:
+                    self._retry_expired(view)
+                    continue
                 sent = self._attempt(
                     "chat",
                     self._client.send,
@@ -382,6 +391,27 @@ class Cli:
         for line in history_lines(entries, view.contact.alias.value, self._tz):
             self._io.show(line)
         self._io.show("─" * 40)
+        if _expired(entries):
+            self._io.show(
+                f"Escribe {RETRY_COMMAND} para volver a enviar los que no se "
+                "pudieron entregar."
+            )
+
+    def _retry_expired(self, view: ContactView) -> None:
+        """Send again every text of mine in this conversation that expired."""
+        entries = self._attempt(
+            "chat", self._client.history, view.contact.user_id, self._history_limit
+        )
+        if isinstance(entries, _Failed):
+            return
+        expired = _expired(entries)
+        if not expired:
+            self._io.show("  No hay mensajes sin entregar en esta conversación.")
+            return
+        for message_id in expired:
+            self._attempt("chat", self._client.retry, message_id)
+        self._io.show(f"  ↻ Reintentando {len(expired)} mensaje(s)…")
+        self._show_history(view)
 
     # ---- 2. add a contact ----
     def _add_contact(self) -> None:
@@ -501,3 +531,14 @@ class Cli:
             return
         for line in profile_lines(profile, include_identity=False):
             self._io.show(line)
+
+
+def _expired(entries: Sequence[HistoryEntry]) -> list[MessageId]:
+    """The ids of my texts in ``entries`` that could not be delivered, oldest first."""
+    return [
+        entry.message_id
+        for entry in entries
+        if entry.kind is EntryKind.SENT
+        and entry.status is OutgoingStatus.EXPIRED
+        and entry.message_id is not None
+    ]
