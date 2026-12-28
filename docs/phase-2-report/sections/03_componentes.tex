@@ -1,2 +1,176 @@
 \section{Fichas de componentes}
 \label{sec:componentes}
+
+Un componente es una parte del sistema con una responsabilidad propia que se
+comunica con otros componentes mediante un protocolo, es decir, con una
+estructura y una semántica de mensajes definidas. Las fichas se agrupan
+por el rol que aloja cada componente (sección~\ref{sec:clientes}).
+
+
+% ---------------------------------------------------------------------
+\subsection{Dispositivo}
+\label{sec:rol-dispositivo}
+
+% ---------------------------------------------------------------------
+\subsubsection{Aplicación del cliente}
+\label{sec:ficha-dispositivo}
+
+\begin{ficha}
+\campo{Responsabilidad}{Ejecutar las operaciones del contrato para la cuenta
+  del dispositivo y el trabajo periódico de la sesión: enviar, recibir y
+  ordenar mensajes, y publicar y resolver la presencia.}
+\campo{Ubicación}{En el equipo del usuario, un proceso por dispositivo, junto
+  con la vía directa, la comunicación con los nodos de servicio
+  y la detección de fallos. En
+  Docker, un contenedor por
+  dispositivo.}
+\campo{Entradas y salidas}{Entran las operaciones de la interfaz, los sobres
+  recibidos por la vía directa y las respuestas de los nodos. Salen sobres
+  hacia la vía directa; depósitos, recogidas, confirmaciones, publicaciones y
+  resoluciones hacia los nodos; y resultados y avisos de cambio hacia la
+  interfaz.}
+\campo{Estado}{En su base SQLite: la identidad, con la clave privada cifrada
+  con la contraseña; los contactos; el historial, con el estado de orden de
+  cada remitente; y la cola de envío. En memoria, la sesión abierta.}
+\campo{Dependencias}{Vía directa, comunicación con los nodos de
+  servicio, detección de fallos, criptografía (PyNaCl)
+  y reloj del sistema.}
+\campo{Protocolo}{El RPC propio sobre TCP, siempre a través de otro
+  componente: la vía directa, hacia otros dispositivos; la comunicación con
+  los nodos de servicio; y el servidor de control, hacia la interfaz. Lo que intercambia
+  con el otro dispositivo, por cualquiera de los dos caminos, es el sobre
+  cifrado y firmado de extremo a extremo; los acuses de recibo y las
+  solicitudes de contacto son sobres como cualquier otro.}
+\campo{Decisiones}{Cada 0,5\,s ejecuta una ronda: comprueba los nodos (cada
+  5\,s), renueva la presencia cuando a su concesión de 30\,s le quedan 20,
+  recoge (cada 10\,s), cierra los huecos vencidos y entrega la cola. Elige vía
+  directa o buzones según la presencia del receptor, envía solo la cabeza de
+  cada conversación y decide cuándo un mensaje queda aceptado
+  (sección~\ref{sec:recorrido}).}
+\campo{Justificación}{El emisor coordina sus propias escrituras, así que no
+  hace falta un coordinador. Al depender solo de puertos, la misma suite de
+  aceptación se ejecuta en memoria y sobre procesos reales. Un único candado
+  serializa las llamadas, como el actor de Ray, y la comprobación de los nodos
+  se hace fuera de él para no bloquear las operaciones.}
+\campo{Fallos}{Si cae, al volver reabre su base y, tras iniciar sesión,
+  reanuda la cola y los temporizadores; un envío interrumpido se repite con el
+  mismo sobre y el receptor descarta la copia. Si fallan los nodos, los
+  mensajes se reintentan; si falla la vía directa, van a los buzones; si cae la
+  interfaz, sigue funcionando. Un error del almacén interrumpe la operación
+  sin confirmar nada.}
+\end{ficha}
+
+% ---------------------------------------------------------------------
+\subsubsection{Vía directa}
+\label{sec:ficha-via-directa}
+
+\begin{ficha}
+\campo{Responsabilidad}{Conexión directa entre dispositivos, de igual a
+  igual (\emph{peer-to-peer}): entrega un sobre a un dispositivo conectado sin pasar
+  por los nodos y prueba la entrega con un acuse firmado por el receptor.}
+\campo{Ubicación}{En cada dispositivo, dentro del proceso de la aplicación del cliente. Cada uno
+  actúa a la vez como servidor, en un puerto libre abierto en cada inicio de
+  sesión y anunciado en la presencia, para recibir sobres, y como cliente, que
+  se conecta al servidor del receptor para enviarlos.}
+\campo{Entradas y salidas}{Al enviar, recibe de la aplicación del
+  cliente el sobre y la dirección del receptor, y le devuelve el acuse o el
+  fallo de la llamada. Al recibir, pasa a la aplicación el sobre que llega por
+  la red y devuelve al emisor el acuse que ella firma.}
+\campo{Estado}{Ninguno: es solo transporte, y el sobre recibido lo guarda
+  la aplicación del cliente.}
+\campo{Dependencias}{Aplicación del cliente, que guarda el sobre, firma el
+  acuse y lo verifica; presencia del receptor, que da la dirección.}
+\campo{Protocolo}{El RPC propio sobre TCP (sección~\ref{sec:detalle-rpc}) con
+  un único método, la entrega: el argumento es el sobre y el resultado, el
+  acuse, que contiene el identificador del mensaje firmado con la clave del
+  receptor. Plazo de 1,5\,s.}
+\campo{Decisiones}{Un sobre ilegible se rechaza sin llegar a la aplicación. El
+  receptor firma el acuse solo cuando el sobre ha quedado guardado. El emisor
+  solo da el mensaje por entregado si el acuse corresponde a ese mensaje y a
+  ese receptor; esa comprobación la hace la aplicación, que tiene las claves.}
+\campo{Justificación}{Mantiene el \okok{} inmediato del contrato. Sin Ray,
+  cualquiera que escuche en una dirección puede responder: el acuse firmado
+  impide falsificar la entrega, y la dirección firmada en la presencia impide
+  que un nodo la desvíe. Sustituye al actor de Ray que hacía de buzón de
+  entrada del cliente.}
+\campo{Fallos}{Ante una conexión rechazada, un plazo agotado o un acuse
+  inválido, el emisor deposita el sobre en los buzones en la misma ronda, sin
+  contar un intento. Una llamada vencida no se cancela: si el sobre llega
+  igualmente, el receptor descarta después la copia de los buzones por
+  identificador. Si cae la aplicación del cliente, cae con ella; su presencia
+  caduca en 30\,s y los emisores pasan a los buzones.}
+\end{ficha}
+
+% ---------------------------------------------------------------------
+\subsubsection{Interfaz}
+\label{sec:ficha-interfaz}
+
+\begin{ficha}
+\campo{Responsabilidad}{Presentar al usuario las operaciones del contrato, en
+  la terminal o en el navegador.}
+\campo{Ubicación}{En el mismo equipo que la aplicación del cliente, en un proceso aparte.
+  La web escucha en 127.0.0.1, por defecto en el puerto 8000.}
+\campo{Entradas y salidas}{Entran las acciones del usuario; salen las
+  operaciones hacia la aplicación del cliente, y se muestran sus resultados y los
+  cambios.}
+\campo{Estado}{Ninguno: la sesión y los datos están en la aplicación del cliente.}
+\campo{Dependencias}{La aplicación del cliente, a través de su servidor de
+  control: un servidor RPC dentro de su proceso que atiende las operaciones del
+  contrato en un puerto local libre. La aplicación anota ese puerto en un
+  archivo al arrancar, y la interfaz lo lee de ahí.}
+\campo{Protocolo}{Con el servidor de control, el RPC propio sobre
+  TCP, solo en 127.0.0.1, con un método por operación del contrato; los
+  errores llegan por nombre y \op{esperar cambios} se resuelve con llamadas
+  sucesivas. La web añade HTTP entre el navegador y su servidor: páginas
+  estáticas y una API JSON, con esperas de hasta 25\,s para los cambios.}
+\campo{Decisiones}{No toma decisiones del servicio. Espera los cambios en vez
+  de sondear y nunca repite una llamada sin respuesta, porque un envío sin
+  respuesta pudo haberse hecho. La web rechaza las peticiones que proceden de
+  otro origen.}
+\campo{Justificación}{Al estar separada de la aplicación del cliente, cerrarla no cierra la
+  sesión ni detiene los envíos, y las dos interfaces usan las mismas
+  operaciones. Como el servidor de control solo acepta conexiones
+  locales, únicamente el usuario de ese equipo puede operar la cuenta.}
+\campo{Fallos}{Si cae, el servicio no se ve afectado; al relanzarse lee de
+  nuevo el puerto y se reconecta. Si la aplicación del cliente no responde, la operación
+  falla con un aviso, en la web un error 503, y no se repite.}
+\end{ficha}
+
+% ---------------------------------------------------------------------
+\subsubsection{Comunicación con los nodos de servicio}
+\label{sec:ficha-pasarela}
+
+\pendiente{Cliente RPC de los nodos y quórum: a qué réplicas se envía
+cada operación y cuántas respuestas se esperan.}
+
+% ---------------------------------------------------------------------
+\subsubsection{Detección de fallos}
+\label{sec:ficha-deteccion}
+
+\pendiente{Vista, en el dispositivo, de los nodos vivos, sospechosos y
+caídos, alimentada por cada respuesta y por un ping cada 5\,s.}
+
+% ---------------------------------------------------------------------
+\subsection{Nodo de servicio}
+\label{sec:rol-nodo}
+
+% ---------------------------------------------------------------------
+\subsubsection{Servidor del nodo}
+\label{sec:ficha-nodo}
+
+\pendiente{Servidor RPC del nodo: recibe las peticiones, las reparte
+entre sus trabajadores y responde «ocupado» cuando se satura.}
+
+% ---------------------------------------------------------------------
+\subsubsection{Buzones}
+\label{sec:ficha-buzones}
+
+\pendiente{Sobres pendientes de cada receptor: depósito, recogida y
+confirmación con peticiones firmadas, \emph{nonces} y caducidad de 14 días.}
+
+% ---------------------------------------------------------------------
+\subsubsection{Directorio de presencia}
+\label{sec:ficha-directorio}
+
+\pendiente{Registros de presencia firmados: publicación y resolución;
+gana la versión más alta y nunca se devuelve uno caducado.}

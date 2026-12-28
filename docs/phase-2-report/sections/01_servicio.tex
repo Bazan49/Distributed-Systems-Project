@@ -19,7 +19,7 @@ sistema nativo, con nodos y dispositivos como procesos reales.
 \end{idea}
 
 % ---------------------------------------------------------------------
-\subsection{Componentes del sistema}
+\subsection{Roles del sistema}
 \label{sec:clientes}
 \label{sec:vista}
 
@@ -27,9 +27,9 @@ sistema nativo, con nodos y dispositivos como procesos reales.
 \begin{tikzpicture}[
     nodo/.style={rounded corners=2pt,draw=acento,fill=acentosuave,
       font=\sffamily\small,minimum width=17mm,minimum height=8mm},
-    disp/.style={rounded corners=3pt,draw=acento,fill=white,thick,
+    disp/.style={rounded corners=3pt,draw=roldisp,fill=roldispsuave,thick,
       font=\sffamily\small,align=center,minimum width=38mm,minimum height=11mm},
-    intf/.style={rounded corners=3pt,draw=gris,fill=grisclaro,
+    intf/.style={rounded corners=3pt,draw=roldisp,fill=white,
       font=\sffamily\small,align=center,minimum width=30mm,minimum height=7mm},
     arr/.style={{Stealth[length=2mm]}-{Stealth[length=2mm]},thick,color=gris},
     lbl/.style={font=\scriptsize\color{gris},align=center}]
@@ -38,35 +38,40 @@ sistema nativo, con nodos y dispositivos como procesos reales.
   }
   \node[draw=acento!50,dashed,rounded corners=4pt,inner sep=7pt,
         fit=(n1)(n5),label={[lbl,anchor=south]north:Nodos de servicio: buzones y presencia en SQLite}] (red) {};
-  \node[disp] (d1) at (-3.6,-3.1) {Dispositivo\\[-1pt]\scriptsize\color{gris}cliente 1 · SQLite local};
-  \node[disp] (d2) at ( 3.6,-3.1) {Dispositivo\\[-1pt]\scriptsize\color{gris}cliente 2 · SQLite local};
+  \node[disp] (d1) at (-3.6,-3.1) {Aplicación del cliente\\[-1pt]\scriptsize\color{gris}SQLite local};
+  \node[disp] (d2) at ( 3.6,-3.1) {Aplicación del cliente\\[-1pt]\scriptsize\color{gris}SQLite local};
   \node[intf] (i1) at (-3.6,-5.0) {Terminal o web};
   \node[intf] (i2) at ( 3.6,-5.0) {Terminal o web};
+  \node[draw=roldisp!60,dashed,rounded corners=4pt,inner sep=6pt,fit=(d1)(i1),
+        label={[lbl,anchor=north]south:Dispositivo del cliente~1}] {};
+  \node[draw=roldisp!60,dashed,rounded corners=4pt,inner sep=6pt,fit=(d2)(i2),
+        label={[lbl,anchor=north]south:Dispositivo del cliente~2}] {};
   \draw[arr] (d1.north) -- node[lbl,left,pos=0.45]{RPC: depósito,\\recogida, presencia} (d1.north |- red.south);
   \draw[arr] (d2.north) -- node[lbl,right,pos=0.45]{RPC: depósito,\\recogida, presencia} (d2.north |- red.south);
   \draw[arr] (d1) -- node[lbl,above]{vía directa} (d2);
-  \draw[arr,dashed] (i1) -- node[lbl,right]{control (127.0.0.1)} (d1);
-  \draw[arr,dashed] (i2) -- node[lbl,left]{control (127.0.0.1)} (d2);
+  \draw[arr,dashed] (i1) -- node[lbl,right]{control\\(127.0.0.1)} (d1);
+  \draw[arr,dashed] (i2) -- node[lbl,left]{control\\(127.0.0.1)} (d2);
 \end{tikzpicture}
 \end{center}
 
-El sistema consta de tres tipos de proceso:
+El sistema tiene dos roles:
 
 \begin{description}[style=nextline,leftmargin=1.2em,font=\sffamily\bfseries\color{acento}]
-  \item[Dispositivo] Es el cliente del sistema: custodia la cuenta del usuario
+  \item[Dispositivo] Es el cliente del sistema. En él, la aplicación del
+    cliente custodia la cuenta del usuario
     (identidad, contactos, historial y cola de envíos, en una base SQLite
     local) y se comunica con la red en su nombre. Deposita y recoge mensajes
     en los nodos, publica y resuelve la presencia, y entrega directamente a
-    los dispositivos conectados por la vía directa.
+    los dispositivos conectados por la vía directa. El usuario la opera
+    desde una interfaz de terminal o web, un proceso aparte que se conecta a
+    ella por un puerto local de control, de modo que cerrarla no cierra la
+    sesión.
   \item[Nodo de servicio] Cinco procesos idénticos que guardan, replicados,
     los buzones (los sobres pendientes de recoger) y el directorio de
     presencia, cada uno en su propia base SQLite. No pueden leer el contenido,
     no se comunican entre sí y nunca inician una conexión: responden a los
     dispositivos, que deciden en qué réplicas escribir y cuándo un mensaje
     queda aceptado.
-  \item[Interfaz] De terminal o web. Es un proceso independiente que opera el
-    dispositivo por un puerto local de control y expone las mismas
-    operaciones, de modo que cerrarla no cierra la sesión.
 \end{description}
 
 El cliente maneja los siguientes conceptos:
@@ -273,13 +278,13 @@ presencia, por lo que ningún nodo puede desviarla.
 \end{garantia}
 
 \begin{garantia}{Tolerancia a dos fallos simultáneos}
-Ante la caída simultánea de dos componentes cualesquiera (dos nodos, un nodo y
-un dispositivo, o dos dispositivos), el servicio continúa sin pérdida ni
+Ante la caída simultánea de dos nodos de servicio, dos dispositivos o
+uno de cada, el servicio continúa sin pérdida ni
 duplicación de mensajes. Con dos nodos caídos quedan tres, suficientes para
 aceptar, recoger y publicar la presencia, y ninguna operación espera a los
 caídos: todas concluyen con las tres primeras respuestas. Un dispositivo caído
 conserva su cola (G5), y sus mensajes entrantes esperan en los buzones (G1).
-La sección~\ref{sec:fallos} lo justifica para cada par de componentes.
+La sección~\ref{sec:fallos} lo justifica para cada combinación.
 \end{garantia}
 
 \begin{garantia}{Contactos verificables}

@@ -4,9 +4,10 @@
 El requisito de nivel dos exige mantener la funcionalidad para los clientes y
 recuperarse ante el fallo simultáneo de dos componentes cualesquiera,
 incluidos dos nodos completos. Se consideran fallos por caída, con o sin
-reinicio. Los
-componentes son tres: el nodo, el dispositivo y la interfaz. Cada nodo es un
-único proceso, de modo que la caída de ese proceso equivale a la del nodo. El
+reinicio. Cada componente cae con el proceso que lo aloja: el nodo de
+servicio es un único proceso, y en el dispositivo la interfaz es un proceso
+aparte de la aplicación del cliente, que aloja los demás componentes
+(sección~\ref{sec:componentes}). El
 lanzador local y el script de Docker son herramientas de despliegue y no
 intervienen en el servicio.
 
@@ -54,10 +55,9 @@ Dos dispositivos &
   No comparten estado. Los nodos guardan lo que se dirige a cada uno, y los
   demás clientes no se ven afectados. &
   Cada uno, como el dispositivo de la fila anterior. \\
-Una interfaz y otro componente &
+Una interfaz y otro fallo &
   La interfaz no tiene estado. Sin ella, el dispositivo sigue enviando,
-  recogiendo y confirmando, así que el par se reduce al fallo del otro
-  componente. &
+  recogiendo y confirmando, así que el par se reduce al otro fallo. &
   Al relanzarse, la interfaz vuelve a encontrar el puerto de control del dispositivo y se reconecta. \\
 \bottomrule
 \end{xltabular}

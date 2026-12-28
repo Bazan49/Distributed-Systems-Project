@@ -24,6 +24,8 @@
 \definecolor{exito}{HTML}{2E7D4F}
 \definecolor{aviso}{HTML}{B25E09}
 \definecolor{avisosuave}{HTML}{FDF3E7}
+\definecolor{roldisp}{HTML}{7A4FA0}     % violeta: rol dispositivo en el esquema de la 1.1
+\definecolor{roldispsuave}{HTML}{F3EEF9}
 \definecolor{ray}{HTML}{C2570C}        % naranja: lo que aporta Ray
 
 % ---------- títulos de sección ----------
@@ -96,8 +98,8 @@
 
 % Ficha de un componente: \begin{ficha} \campo{Campo}{Contenido} ... \end{ficha}
 \newenvironment{ficha}
-  {\par\small\noindent\tabularx{\textwidth}{@{}>{\raggedright\arraybackslash\leavevmode\sffamily\bfseries\color{gris}}p{2.6cm}L@{}}\toprule}
-  {\bottomrule\endtabularx\par\normalsize}
+  {\par\small\noindent\xltabular{\textwidth}{@{}>{\raggedright\arraybackslash\leavevmode\sffamily\bfseries\color{gris}}p{2.6cm}L@{}}\toprule}
+  {\bottomrule\endxltabular\par\normalsize}
 \newcommand{\campo}[2]{#1 & #2 \\}
 
 % Hueco de una sección todavía por escribir
