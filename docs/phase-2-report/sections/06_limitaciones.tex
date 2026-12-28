@@ -1,0 +1,55 @@
+\section{Limitaciones}
+\label{sec:limitaciones}
+
+El informe de la Fase~1 (sección~4.5) recogía siete limitaciones. Esta fase supera tres y mantiene las otras cuatro, una de ellas aliviada, que
+se justifican junto con las propias de esta fase.
+
+\subsection{Superadas respecto a la Fase~1}
+\label{sec:limitaciones-fase1}
+
+\begin{itemize}
+\item \textbf{Caída de dos nodos.} La Fase~1 toleraba una. Ahora hay cinco
+  réplicas con $W=3$ y $R=3$.
+\item \textbf{Retraso por la caída de un nodo.} La resolución de la presencia
+  esperaba a todos los nodos. Ahora las lecturas terminan con tres respuestas.
+\item \textbf{\emph{Nonces} olvidados al reiniciar un nodo.} Ahora se guardan
+  en disco hasta su caducidad.
+\end{itemize}
+
+\subsection{Limitaciones actuales}
+\label{sec:no-garantiza}
+
+Las marcadas con (F1) ya figuraban en la Fase~1.
+
+\begin{itemize}
+\item \textbf{Sin tres nodos alcanzables no se acepta ningún mensaje.} Los
+  envíos permanecen en cola, aunque pueden llegar igualmente; sin ningún nodo
+  tampoco hay vía directa (sección~\ref{sec:mas-fallos}).\\
+  \emph{Justificación:} aceptar con menos de tres copias comprometería la
+  durabilidad declarada, y la dirección del receptor solo es fiable si procede
+  de su presencia firmada y vigente.
+\item \textbf{Retención de 14 días en los buzones.}\\
+  \emph{Justificación:} los nodos actúan como relevo temporal; una retención
+  ilimitada conservaría también los metadatos de comunicación.
+\item \textbf{Límite de intentos (F1, aliviada).} Los reintentos se espacian
+  con espera exponencial y aleatoria (\emph{jitter}); agotado el límite, el
+  mensaje queda como no entregado. A diferencia de la Fase~1, el usuario puede
+  reintentarlo con la operación nueva \op{reintentar}.\\
+  \emph{Justificación:} evita que un mensaje imposible de entregar bloquee la
+  cola de su conversación. El reintento manual no genera duplicados (G2).
+\item \textbf{Solo se escribe a contactos activos (F1).} Los nodos no verifican
+  quién deposita, por lo que un cliente modificado podría saturar un buzón
+  ajeno.\\
+  \emph{Justificación:} el cifrado requiere la clave pública del receptor,
+  obtenida de su enlace, y la aceptación mutua evita mensajes no deseados. Las
+  solicitudes pendientes se limitan a 50.
+\item \textbf{Presencia orientativa (F1).} Puede tardar hasta 30\,s en
+  reflejar una desconexión, incluido el cierre de sesión.\\
+  \emph{Justificación:} como concesión que caduca, no exige anunciar la
+  desconexión, imposible ante una caída; como registro firmado por el usuario,
+  ningún nodo puede prolongarla.
+\item \textbf{Confirmación diferida (F1).} El \okok{} de un mensaje recogido de
+  los buzones llega con el acuse que el receptor emite al recogerlo.\\
+  \emph{Justificación:} solo el receptor puede probar, con su firma, que posee
+  el mensaje.
+\end{itemize}

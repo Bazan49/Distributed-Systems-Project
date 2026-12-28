@@ -1,0 +1,158 @@
+\section{Dos fallos y recuperación}
+\label{sec:fallos}
+
+El requisito de nivel dos exige mantener la funcionalidad para los clientes y
+recuperarse ante el fallo simultáneo de dos componentes cualesquiera,
+incluidos dos nodos completos. Se consideran fallos por caída, con o sin
+reinicio. Los
+componentes son tres: el nodo, el dispositivo y la interfaz. Cada nodo es un
+único proceso, de modo que la caída de ese proceso equivale a la del nodo. El
+lanzador local y el script de Docker son herramientas de despliegue y no
+intervienen en el servicio.
+
+\subsection{Cobertura de los pares}
+\label{sec:pares}
+
+Los pares se agrupan en cuatro clases. Dentro de cada clase, los pares son
+equivalentes:
+\begin{itemize}
+\item Los nodos son intercambiables. Con cinco nodos y cinco réplicas, cada
+  nodo guarda los datos de todos los usuarios, y ninguno tiene un papel
+  propio: no hay líder ni coordinador.
+\item Las semillas solo intervienen en el arranque. Son tres, así que con dos
+  caídas un dispositivo sigue pudiendo arrancar.
+\item Todo dispositivo es a la vez emisor y receptor.
+\end{itemize}
+
+\begin{xltabular}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.3cm}
+                               >{\raggedright\arraybackslash\small}X
+                               >{\raggedright\arraybackslash\small}X@{}}
+\toprule
+\textbf{Par} & \textbf{Por qué el servicio continúa} & \textbf{Recuperación} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Par} & \textbf{Por qué el servicio continúa} & \textbf{Recuperación} \\
+\midrule
+\endhead
+Dos nodos &
+  Quedan tres de cinco, suficientes para escribir ($W=3$); la lectura se conforma con los nodos vivos.
+  Una escritura aceptada antes del fallo tenía tres copias, así que al menos
+  una sobrevive, y una lectura de tres la alcanza porque $3+3>5$. &
+  Al reiniciar, el nodo reabre sus bases con los \emph{nonces} ya vistos. Las copias que conserve de sobres ya
+  confirmados se descartan por id y se vuelven a confirmar. En la presencia
+  gana la versión mayor. Los clientes lo vuelven a usar tras el primer ping
+  que responde (cada 5~s). \\
+Un nodo y un dispositivo &
+  Quedan cuatro nodos, como en el caso anterior. Lo dirigido al dispositivo
+  caído espera en sus buzones durante 14~días, y lo que este enviaba queda en
+  su cola persistente. &
+  El dispositivo reabre su base. Tras iniciar sesión reanuda la cola y los
+  temporizadores de huecos, y recoge sus buzones. Un envío interrumpido se
+  repite con el mismo sobre, y el receptor descarta la copia por id. \\
+Dos dispositivos &
+  No comparten estado. Los nodos guardan lo que se dirige a cada uno, y los
+  demás clientes no se ven afectados. &
+  Cada uno, como el dispositivo de la fila anterior. \\
+Una interfaz y otro componente &
+  La interfaz no tiene estado. Sin ella, el dispositivo sigue enviando,
+  recogiendo y confirmando, así que el par se reduce al fallo del otro
+  componente. &
+  Al relanzarse, la interfaz vuelve a encontrar el puerto de control del dispositivo y se reconecta. \\
+\bottomrule
+\end{xltabular}
+
+\subsection{Una petición durante el fallo y la recuperación}
+\label{sec:peticion-fallo}
+
+El par representativo son dos nodos, porque deja el sistema en el límite del
+quórum. Se repite el envío de la sección~\ref{sec:operacion}, con el
+cliente~2 desconectado, tras la caída de dos nodos cualesquiera.
+
+\begin{xltabular}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.3cm}
+                               >{\raggedright\arraybackslash\small}X
+                               >{\raggedright\arraybackslash\small}p{3.6cm}@{}}
+\toprule
+\textbf{Momento} & \textbf{Sistema} & \textbf{Qué ve el cliente} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Momento} & \textbf{Sistema} & \textbf{Qué ve el cliente} \\
+\midrule
+\endhead
+Envío &
+  El depósito se dirige a las cinco réplicas, o solo a las tres vivas si la
+  membresía ya marcó las otras como caídas. Las caídas fallan como
+  inalcanzables, y la llamada termina con las tres confirmaciones, sin
+  esperar el plazo de las caídas. &
+  Cliente~1: \estado{En los buzones}~\ok, como sin fallos. \\
+Recogida &
+  El cliente~2 publica su presencia con tres confirmaciones y recoge de los
+  tres nodos vivos. Guarda el mensaje, encola el acuse y confirma a las
+  cinco réplicas; solo las vivas borran el sobre. El acuse llega al
+  cliente~1 por la vía directa. &
+  Cliente~2: el mensaje, una vez. Cliente~1: \estado{Entregado}~\okok. \\
+Recuperación &
+  Los dos nodos se reinician y reabren sus bases. No tienen el mensaje, porque
+  estaban caídos durante el depósito. El siguiente ping los marca vivos y
+  vuelven a recibir escrituras y lecturas. &
+  Nada. \\
+Copias viejas &
+  Un sobre depositado antes del fallo y confirmado mientras estaban caídos
+  sigue en ellos. Si una recogida posterior lo devuelve, el receptor lo
+  descarta por id y lo confirma de nuevo. Como no hay lectura reparadora, si
+  ninguna lectura lo alcanza se borra al caducar. &
+  Nada: el mensaje no se muestra dos veces. \\
+\bottomrule
+\end{xltabular}
+
+\subsection{Cómo se comprueba}
+\label{sec:comprueba-fallos}
+
+Son pruebas de integración automáticas, que se ejecutan con procesos locales reales:
+\begin{itemize}
+\item Dos nodos caídos: reproduce la tabla anterior, incluida la copia
+  vieja que no se duplica.
+\item Nodo y dispositivo: detiene a la vez, sin aviso, un nodo y el
+  dispositivo receptor; este vuelve mientras el nodo sigue caído y recibe todo
+  una sola vez.
+\item Receptor desconectado: comprueba que un nodo reiniciado conserva
+  sus sobres.
+\item Partición: cubre la partición 2\,|\,3.
+\end{itemize}
+En Docker todavía no hay pruebas automáticas: los mismos casos se han
+reproducido a mano, deteniendo dos contenedores de nodo o matando sus procesos
+para que Docker los reinicie. La experimentación con fallos continuará en la
+Fase~3.
+
+La suite de aceptación de la Fase~1 comprueba el contrato sin fallos. G2 y G6
+tienen además pruebas de integración propias, también con procesos reales:
+respuestas perdidas que obligan a repetir el depósito y acuse directo tardío
+(G2); petición al buzón repetida tras reiniciar un nodo, acceso a un buzón
+ajeno, presencia con la dirección alterada y acuse firmado por otro (G6).
+
+\subsection{Más allá de dos fallos}
+\label{sec:mas-fallos}
+
+Con tres o más nodos caídos ningún depósito reúne tres confirmaciones, así
+que ningún mensaje pasa a \estado{En los buzones}~\ok: sin tres copias no se
+cumple la durabilidad declarada. El mensaje sigue \estado{En cola} y se
+reintenta, pero puede llegar igualmente:
+\begin{itemize}
+\item Cada intento guarda el sobre en los nodos vivos que responden.
+\item La recogida no exige que los nodos coincidan: une lo que devuelve cada
+  uno, de modo que basta una copia en un nodo que responda. Con menos de tres
+  nodos vivos usa las respuestas de los que quedan; $R=3$ solo asegura que,
+  con tres o más, entre las respuestas haya una réplica de cada mensaje
+  aceptado.
+\item El acuse del receptor lleva el mensaje de \estado{En cola} a
+  \estado{Entregado}~\okok{} sin pasar por \ok. Si el emisor ya lo había
+  dado por \estado{No entregado} al agotar los intentos, un acuse tardío también lo
+  marca como entregado.
+\item La presencia se comporta igual: el registro queda en los nodos vivos y
+  la vía directa sigue disponible.
+\end{itemize}
+Con todos los nodos caídos solo queda la cola del emisor: tampoco hay vía
+directa, porque no hay presencia que resolver. El lado minoritario de una
+partición se comporta como el caso de tres nodos caídos, y el mayoritario
+continúa con normalidad.

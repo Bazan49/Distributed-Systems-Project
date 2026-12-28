@@ -1,0 +1,468 @@
+\section{Arquitectura sin Ray}
+\label{sec:arquitectura}
+
+La arquitectura conserva el modelo de la Fase~1 y cambia únicamente lo que proporcionaba
+Ray (comunicación, descubrimiento, ubicación y reinicio de procesos), que pasa a ser código propio, con la comunicación mediante un RPC propio sobre TCP. Las únicas dependencias externas son
+PyNaCl, para la criptografía, y aiohttp, para la interfaz web; ninguna realiza
+operaciones distribuidas.
+
+% ---------------------------------------------------------------------
+\subsection{Organización del código}
+\label{sec:codigo}
+
+Se mantiene la arquitectura hexagonal de la Fase~1. El dominio contiene
+las reglas puras; la aplicación, los casos de uso y los puertos con los que
+declara lo que necesita del exterior; los adaptadores implementan esos
+puertos, y la composición los elige y arranca cada proceso.
+
+Respecto a la Fase~1:
+
+\begin{itemize}
+  \item \textbf{Nuevo:} el paquete de red (tramas, RPC, servidores y clientes de los tres canales e inyección de fallos), los programas que arrancan un nodo o un dispositivo, y el despliegue con Docker (imagen y script propio).
+  \item \textbf{Eliminado:} los adaptadores de Ray, su red, su inyector de
+    fallos y la dependencia \code{ray}.
+\end{itemize}
+
+La integración continua verifica con \code{import-linter} tres reglas: el
+orden de las capas, que el dominio no importe bibliotecas de E/S
+(\code{sqlite3}, \code{nacl}, \code{os}, \code{logging}) y que ningún módulo
+importe \code{ray}.
+
+El esquema muestra los puertos y sus adaptadores. En verde, los
+adaptadores nuevos, que sustituyen a los de Ray; a la izquierda, los que
+reciben peticiones y llaman a la aplicación, y a la derecha, los que la
+aplicación utiliza.
+
+\begin{center}
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    hex/.style={regular polygon,regular polygon sides=6,draw=acento,
+      fill=acentosuave,minimum size=7cm,line width=0.8pt},
+    core/.style={circle,draw=acento,fill=white,minimum size=2.6cm,
+      align=center,line width=0.6pt},
+    port/.style={rectangle,rounded corners=1.5pt,fill=acento,text=white,
+      font=\sffamily\scriptsize\bfseries,inner sep=2.5pt},
+    adp/.style={rectangle,rounded corners=2pt,draw=gris!70,fill=white,
+      font=\sffamily\scriptsize,align=center,minimum width=2.7cm,
+      minimum height=7.5mm},
+    nuevo/.style={adp,draw=exito,fill=exito!22,line width=0.9pt,font=\sffamily\scriptsize\bfseries,text=exito!75!black},
+    link/.style={gris!70,thick}]
+  \node[hex] (h) at (0,0) {};
+  \node[core] at (0,0) {\textbf{Dominio}\\[1pt]\scriptsize reglas puras};
+  \node[font=\sffamily\small\bfseries,color=acento] at (0,2.25) {Aplicación};
+  \node[font=\sffamily\scriptsize,color=gris] at (0,-2.25) {casos de uso};
+
+  % entradas (izquierda)
+  \node[port] (papi)  at (-2.75, 1.25) {API del cliente};
+  \node[port] (ppeer) at (-3.30, 0)    {Transporte directo};
+  \node[port] (pnod)  at (-2.75,-1.25) {Operaciones del nodo};
+  % salidas (derecha)
+  \node[port] (pstore) at (2.45, 1.90) {Almacén local};
+  \node[port] (pbuz)   at (2.95, 0.95) {Buzones y directorio};
+  \node[port] (pcrypt) at (3.30, 0)    {Criptografía};
+  \node[port] (pclock) at (2.95,-0.95) {Reloj};
+  \node[port] (pnode)  at (2.45,-1.90) {Pasarela a nodos};
+
+  % adaptadores
+  \node[nuevo] (aapi)  at (-6.5, 1.25) {Servidor de control\\(terminal y web)};
+  \node[nuevo] (apeer) at (-6.5, 0)    {TCP: vía directa\\con acuse firmado};
+  \node[nuevo] (anod)  at (-6.5,-1.25) {Servidor RPC\\del nodo};
+  \node[adp]   (astore) at (6.6, 1.90) {SQLite del dispositivo};
+  \node[adp]   (abuz)   at (6.6, 0.95) {SQLite del nodo};
+  \node[adp]   (acrypt) at (6.6, 0)    {libsodium (PyNaCl)};
+  \node[adp]   (aclock) at (6.6,-0.95) {Reloj del sistema};
+  \node[nuevo] (anode)  at (6.6,-1.90) {TCP: RPC propio};
+  \foreach \a/\p in {aapi/papi,apeer/ppeer,anod/pnod,astore/pstore,abuz/pbuz,acrypt/pcrypt,aclock/pclock,anode/pnode}
+    \draw[link] (\a) -- (\p);
+\end{tikzpicture}
+\end{center}
+
+% ---------------------------------------------------------------------
+\subsection{Registro de decisiones}
+\label{sec:decisiones}
+
+Cada fila corresponde a una de las decisiones que exige la metodología del
+curso y muestra qué hacía Ray, qué alternativas nativas se consideraron, cuál
+se eligió y por qué. Las
+decisiones que requieren más detalle se desarrollan a continuación de la
+tabla.
+
+\begin{landscape}
+\small
+\begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.5cm}
+                                >{\raggedright\arraybackslash}p{3.4cm}
+                                >{\raggedright\arraybackslash}p{2.8cm}
+                                >{\raggedright\arraybackslash\hsize=0.8\hsize}X
+                                >{\raggedright\arraybackslash\hsize=1.2\hsize}X@{}}
+\toprule
+\textbf{Requisito} & \textbf{Fase 1 Ray} & \textbf{Alternativas nativas} &
+  \textbf{Diseño elegido} & \textbf{Razón / compromiso} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Requisito} & \textbf{Fase 1 Ray} & \textbf{Alternativas nativas} &
+  \textbf{Diseño elegido} & \textbf{Razón / compromiso} \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+
+Comunicación
+  & Llamadas a actores, \code{ObjectRef} y \code{ray.wait}
+  & gRPC; JSON-RPC o REST sobre HTTP; colas de mensajes;
+    \textbf{RPC propio sobre TCP}
+  & RPC propio sobre TCP: tramas con longitud y JSON canónico, identificador
+    de petición, plazo y resultado clasificado; llamadas en paralelo con plazo
+    total.
+  &
+  gRPC exige generación de código y gestiona conexiones y reintentos fuera
+    del control del sistema; REST o JSON-RPC no aportan plazos por llamada ni
+    llamadas paralelas con plazo total; las colas de mensajes exigen un
+    intermediario central. A cambio, tramas, plazos y concurrencia se
+    implementan y prueban desde cero. \\ \midrule
+
+Identidad
+  & Nombres de actores (\code{node-N}, buzón de entrada del cliente)
+  & Identificadores asignados por un registro; direcciones de red;
+    \textbf{claves públicas}
+  & Usuario: hash de su clave pública. Nodo: identificador fijo en la
+    configuración. Dispositivo: dirección anunciada en su presencia firmada.
+  &
+  Una identidad autocertificada no depende de ninguna autoridad ni puede
+    suplantarse. Un registro de identificadores sería una autoridad central;
+    una dirección cambia con cada reinicio y no prueba quién responde, por eso
+    se guarda aparte y firmada. A cambio, el identificador no es legible: se
+    muestra un alias y la huella se verifica fuera de banda. \\ \midrule
+
+Descubrimiento y arranque
+  & Registro de actores con nombre (\code{list\_named\_actors})
+  & \textbf{Lista estática}; registro central; gossip; DHT
+  & Lista de nodos con sus direcciones en \code{config/cluster.json}. El
+    dispositivo solo conoce las semillas y les pide la lista.
+  &
+  Todos los procesos deben ver la misma lista para ubicar igual los datos.
+    Un registro central sería un punto único de fallo; gossip resuelve la
+    diseminación, no la búsqueda exacta; una DHT busca en varios saltos,
+    innecesarios si todos conocen los cinco nodos. A cambio, añadir un nodo
+    exige reiniciar. \\ \midrule
+
+Membresía
+  & Nodos conocidos por Ray; vista de vivos en el cliente
+  & \textbf{Configuración estática}; \textbf{autorregistro con \emph{leases}}; gossip
+  & Nodos: estática; la lista versionada de la configuración es la autoridad. Dispositivos: autorregistro
+    mediante su presencia firmada, una concesión de 30\,s que renuevan
+    mientras tienen sesión.
+  &
+  Los nodos comparten la lista de la fila Descubrimiento: su
+    autorregistro necesitaría un registro aparte, y gossip converge con
+    retraso, durante el cual dos clientes ubicarían los datos de forma
+    distinta. Los dispositivos, en cambio, entran
+    y salen libremente y no intervienen en la ubicación: para ellos el
+    directorio de presencia hace de registro, y una presencia no renovada caduca. A cambio, la presencia puede tardar hasta
+    30\,s en reflejar una desconexión. \\ \midrule
+
+Propiedad del estado
+  & Estado dentro de actores, ubicados por Ray
+  & \textbf{Disco local}; primario; \emph{log} replicado; CRDT
+  & El dispositivo es dueño de su identidad, historial y cola. Los buzones y la presencia de cada usuario se asignan a los cinco nodos: con cinco nodos, el \emph{rendezvous hashing} elige todos. Una escritura se acepta con tres copias.
+  &
+  Ningún dato admite escrituras en conflicto: los sobres son inmutables y
+    la presencia tiene un único escritor. Un primario exigiría elegir otro
+    tras cada caída; un \emph{log} replicado ordena escrituras concurrentes que
+    no existen; los datos ya se combinan sin conflicto, sin biblioteca de
+    CRDT. A cambio, las réplicas pueden diferir y cada lectura combina varias
+    respuestas. \\ \midrule
+
+Durabilidad
+  & SQLite dentro de los actores; un recurso por nodo para ligar actor y disco
+  & Memoria replicada; \textbf{disco local}; \emph{log} replicado
+  & SQLite en disco, en dispositivos y nodos, con un volumen (o carpeta)
+    por proceso.
+  &
+  Nada se confirma antes de estar en disco, así que todo sobrevive al
+    reinicio del proceso: el dispositivo conserva su cola y su historial, y
+    el nodo, los sobres que aceptó. Guardar solo en memoria, aunque sea
+    replicada, perdería los datos al reiniciarse los procesos que los tienen,
+    y el dispositivo no tiene réplicas; un \emph{log} replicado se descarta como en Propiedad del estado. A cambio, cada escritura espera a que el
+    disco la confirme. \\ \midrule
+
+Replicación
+  & El cliente escribía en 3 réplicas y aceptaba con 2
+  & Raft o Paxos; primario/respaldo; \textbf{quórum sin líder}
+  & Quórum sin líder coordinado por el cliente: $N=5$, $W=3$, $R=3$.
+  &
+  Tolera dos caídas, y $W+R>N$ asegura que toda lectura alcanza una copia.
+    Raft, Paxos o primario/respaldo tolerarían lo mismo, pero sin escritores
+    concurrentes que ordenar (fila Propiedad del estado) solo añadirían un
+    líder que elegir tras cada fallo y un salto más. A cambio, cada mensaje se envía a las cinco réplicas. \\ \midrule
+
+Consistencia
+  & Unión de sobres; versión mayor de la presencia; Lamport
+  & Linealizabilidad por consenso; último escritor por reloj; relojes vectoriales;
+    \textbf{fusión sin conflicto y relojes de Lamport}
+  & Buzones: unión de sobres por identificador. Presencia: gana la versión
+    firmada más alta. Conversación: número de secuencia por remitente y Lamport, con
+    desempate por remitente.
+  &
+  Entre dos participantes basta un orden total compatible con la
+    causalidad. La linealizabilidad exigiría el consenso ya descartado en Replicación; el último escritor por reloj depende de relojes
+    sincronizados y descarta escrituras; los relojes vectoriales detectan una
+    concurrencia que no cambia lo que se muestra. A cambio, dos mensajes
+    simultáneos se ordenan arbitrariamente, aunque igual en ambos extremos. \\ \midrule
+
+Reintentos
+  & Sin reintentos en las llamadas a actores; cola propia del cliente
+  & \textbf{Idempotencia}; \textbf{deduplicación}; sin reintento
+  & El RPC nunca reintenta. La cola duradera del emisor reintenta con espera exponencial y un límite de intentos, y el receptor deduplica por identificador.
+  &
+  Solo la capa que conoce la operación decide repetirla: en el RPC se
+    repetirían peticiones ya aplicadas, y sin reintento se perderían envíos
+    ante fallos transitorios. Depositar y confirmar son idempotentes, y la
+    deduplicación hace inocua la repetición. A cambio, agotado el límite, el
+    usuario debe reintentar. \\ \midrule
+
+Detección de fallos
+  & Muerte de actores detectada por Ray; vista del cliente
+  & Latidos entre nodos; SWIM; detectores adaptativos;
+    \textbf{plazos fijos en el cliente}
+  & Vista del cliente, alimentada por cada respuesta y un ping cada 5\,s:
+    sospechoso a los 5\,s sin respuesta, caído a los 15\,s.
+  &
+  Solo el cliente decide a quién consultar, y los nodos no se comunican
+    entre sí: latidos entre nodos o SWIM no informarían a quien lo necesita.
+    Un detector adaptativo no compensa con plazos fijos y tres respuestas
+    suficientes, y un error solo cambia a quién se pregunta. A cambio, cada
+    cliente detecta las caídas por su cuenta, hasta 15\,s después. \\ \midrule
+
+Partición
+  & Sin definir
+  & Aceptar en ambos lados y reconciliar después;
+    \textbf{rechazo en la minoría}
+  & Solo el lado con al menos tres nodos acepta mensajes. En el otro, los
+    envíos esperan en la cola del emisor.
+  &
+  Se prioriza la consistencia: aceptar en ambos lados confirmaría en la
+    minoría una durabilidad que no se cumple y obligaría a reconciliar;
+    rechazar no pierde nada, porque la cola del emisor es duradera. A cambio,
+    la minoría no acepta mensajes hasta que la partición se repara, aunque
+    puede entregarlos a un receptor del mismo lado. \\ \midrule
+
+\emph{Failover} y recuperación
+  & Reinicio de actores (\code{max\_restarts}) ligados a su nodo
+  & \textbf{Reinicio}; elección; redirección
+  & Sin \emph{failover}: el cliente envía cada operación a todas las réplicas vivas y no depende de ninguna en concreto (sección~\ref{sec:detalle-replicacion}). Un proceso caído se reinicia (política
+    \code{on-failure} de Docker, o manualmente) y reabre su SQLite.
+  &
+  Sin líder no hay nada que elegir, y el cliente ya consulta todas las
+    réplicas, así que no hay tráfico que redirigir. Reiniciar es una decisión
+    local. A cambio, un nodo que vuelve no recibe los sobres depositados durante su caída: esos mensajes solo tienen las copias de los demás nodos hasta que se recogen. \\ \midrule
+
+Reconciliación
+  & Ninguna
+  & Anti-entropía; árboles de Merkle; \emph{read repair}; \emph{hinted handoff};
+    \textbf{ninguna entre nodos}
+  & Ninguna entre nodos. La cola del emisor actúa como pista, el receptor
+    deduplica y en la presencia gana la versión mayor.
+  &
+  Con dos fallos como máximo, toda escritura aceptada conserva una copia
+    alcanzable, y los sobres duran poco (se borran al confirmarse o a los 14
+    días): por eso se omiten la anti-entropía y los árboles de Merkle. La cola
+    del emisor cumple el papel del \emph{hinted handoff}; el \emph{read
+    repair} queda como mejora. A cambio, las copias perdidas no se
+    restauran. \\ \midrule
+
+Planificación
+  & Planificador de Ray: actores ubicados según recursos por nodo
+  & Orquestador (Kubernetes); planificador propio; \textbf{ubicación estática}
+  & Ubicación estática: un proceso por nodo, fijada por la configuración y el
+    despliegue; dentro de cada proceso, hilos y un candado.
+  &
+  No hay trabajo que repartir: cada proceso tiene un papel fijo y el hash
+    ubica los datos. Un orquestador o un planificador propio resuelven la
+    asignación de trabajo variable, que aquí no existe. A cambio, no hay
+    reequilibrio ni traslado automático de procesos. \\ \midrule
+
+Control de sobrecarga
+  & Colas de Ray sin límite visible
+  & Colas sin límite; \emph{circuit breakers}; \textbf{límites con rechazo explícito}
+  & Tramas de hasta 1\,MiB; 128 conexiones y 256 peticiones en espera por
+    servidor; por encima, respuesta inmediata de nodo ocupado.
+  &
+  Un nodo saturado responde de inmediato en lugar de agotar plazos, y el
+    cliente lo descuenta del quórum. Con colas sin límite acumularía trabajo
+    hasta parecer caído; un \emph{circuit breaker} sobra, porque el cliente
+    ya evita los nodos caídos y espacia sus reintentos. A cambio, lo que
+    supera el límite se rechaza y se reintenta más tarde. \\ \midrule
+
+Observabilidad
+  & Registros JSON por proceso
+  & OpenTelemetry; métricas tipo Prometheus;
+    \textbf{registros estructurados}
+  & Registros JSON por proceso con número de arranque; una herramienta propia los fusiona y filtra por mensaje, proceso o evento.
+  &
+  Seguir un mensaje entre procesos solo requiere su identificador en los
+    registros de cada uno. OpenTelemetry y Prometheus requieren recolectores
+    y servidores adicionales, desproporcionados para cinco nodos. A cambio,
+    no hay métricas agregadas ni paneles en tiempo real. \\ \midrule
+
+Seguridad
+  & Cifrado y firma de extremo a extremo; \emph{nonces} en memoria
+  & TLS o mTLS; tolerancia bizantina;
+    \textbf{cifrado y firma de extremo a extremo}
+  & Cifrado y firma de extremo a extremo; peticiones al buzón firmadas, con
+    \emph{nonces} persistidos; acuse directo firmado y dirección firmada en la
+    presencia.
+  &
+  El contenido ya va cifrado y firmado de extremo a extremo: TLS
+    protegería el canal, no lo almacenado en los nodos. La tolerancia
+    bizantina sobra con fallos por caída, y un nodo no puede leer ni
+    falsificar el contenido; como sin Ray cualquiera puede responder, la
+    entrega directa exige la firma del receptor. A cambio, los metadatos son
+    visibles y un nodo malicioso podría ocultar sobres. \\
+
+\end{xltabular}
+\end{landscape}
+
+% ---------------------------------------------------------------------
+\subsection{Detalle de las decisiones}
+\label{sec:detalle-decisiones}
+
+\subsubsection{RPC propio}
+\label{sec:detalle-rpc}
+Cada petición viaja en una trama de 4 bytes de longitud seguida de un objeto
+JSON canónico de hasta 1\,MiB, con identificador, método, argumentos y plazo
+restante. El servidor lee cada conexión en un hilo, ejecuta los métodos en un
+conjunto fijo de trabajadores y descarta sin responder las peticiones cuyo
+plazo ya venció. El cliente mantiene una conexión por dirección y empareja las
+respuestas por identificador. Cada llamada termina en uno de cinco resultados,
+que la membresía interpreta así:
+
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Resultado} & \textbf{Cuándo} & \textbf{¿Nodo vivo?} \\
+\midrule
+Ejecutado & el método se ejecutó & sí \\
+Rechazado & el nodo rechazó la petición & sí \\
+Error del nodo & el nodo no pudo atenderla (ocupado o error interno) & sí \\
+Inalcanzable & conexión rechazada o cortada antes de la respuesta & no \\
+Plazo agotado & venció el plazo sin respuesta & no \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+La llamada en paralelo, el sustituto de \code{ray.wait}, envía todas las llamadas a
+la vez con un plazo total y vuelve en cuanto reúne las respuestas válidas
+requeridas; las demás no se cancelan y sus respuestas se ignoran. El RPC nunca
+reintenta: repetir una llamada es decisión de la capa superior, con una
+petición nueva.
+
+El mismo RPC sirve a los tres canales del sistema; solo cambian el servidor y
+sus métodos. Los argumentos y los resultados son bytes con formato propio y validación estricta.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.1cm}
+                             >{\raggedright\arraybackslash}p{3.3cm}
+                             >{\raggedright\arraybackslash}X
+                             >{\raggedright\arraybackslash}p{2.3cm}@{}}
+\toprule
+\textbf{Canal} & \textbf{Servidor} & \textbf{Métodos} & \textbf{Plazo} \\
+\midrule
+Interfaz → dispositivo
+  & Servidor de control del dispositivo, solo en 127.0.0.1
+  & Las operaciones del contrato (sección~\ref{sec:operaciones})
+  & Hasta 60\,s \\ \midrule
+Dispositivo → nodo
+  & Servidor RPC del nodo
+  & Ping, depósito, recogida y su confirmación, publicación y resolución de la presencia, y lista de nodos
+  & 2\,s por llamada; 5\,s al descubrir los nodos \\ \midrule
+Dispositivo → dispositivo
+  & Servidor de la vía directa del receptor
+  & Entrega de un sobre, que devuelve el acuse firmado
+  & 1,5\,s \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+El canal de control solo acepta conexiones locales, de modo que únicamente el
+usuario de esa máquina puede operar la cuenta. La lista de nodos se pide una
+sola vez, al arrancar el dispositivo, a cualquiera de las semillas.
+
+\subsubsection{Replicación con $N=5$, $W=3$, $R=3$}
+\label{sec:detalle-replicacion}
+El cliente coordina cada operación sobre las réplicas del usuario, que con
+cinco nodos son todos. Envía la petición a la vez a todos los destinatarios,
+con un plazo total de 2\,s, y deja de esperar cuando se cumple la condición de
+la tabla; las llamadas restantes no se cancelan. Un nodo se da por caído
+cuando lleva 15\,s sin responder.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.3cm}
+                             >{\raggedright\arraybackslash}p{3.5cm}
+                             >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Operación} & \textbf{Destinatarios} & \textbf{Cuándo termina} \\
+\midrule
+\textbf{Escritura} ($W=3$)\newline depósito y publicación de la presencia & Las réplicas que no da por caídas
+  & Con tres confirmaciones, aceptada; también confirma un nodo que ya tenía
+    el sobre. Si vence el plazo antes, no se acepta, y ambos se reintentan con
+    espera exponencial: el mensaje sigue en cola y se reenvía el mismo sobre. \\ \midrule
+\textbf{Lectura} ($R=3$)\newline recogida y resolución de la presencia & Las réplicas que no da por caídas
+  & Con tres respuestas, o con las de todos los destinatarios si son menos de
+    tres, o al vencer el plazo. Usa lo que haya recibido: une los sobres por
+    identificador y, de la presencia, toma la versión válida más alta. No
+    espera a un nodo lento: lo que solo tenía ese nodo llega en una recogida
+    posterior. \\
+  \midrule
+\textbf{Confirmación}\newline de la recogida & Todas las réplicas, también las que da por caídas
+  & No espera respuesta. Una réplica que no la reciba devolverá esos sobres
+    en la siguiente recogida, y el receptor los descartará como duplicados. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsubsection{Vía directa}
+\label{sec:detalle-via-directa}
+El dispositivo escucha en un puerto libre y publica su dirección y puerto en su
+presencia firmada. El emisor solo intenta la vía directa si la presencia
+resuelta, con firma y concesión verificadas, anuncia una dirección, y lo hace
+con un plazo de 1,5\,s. El receptor procesa el sobre como uno recogido de los
+buzones y, solo cuando queda almacenado, firma un acuse para ese
+identificador. El emisor comprueba que el acuse corresponde a ese mensaje y a
+ese receptor, y marca el mensaje como entregado sin pasar por los nodos ni
+esperar un acuse de recibo. Cualquier otro resultado lleva el sobre a los
+buzones en la misma ronda, y ese fallo no cuenta como intento. Si el receptor
+ya lo había guardado, descarta la copia al recogerla y responde con un acuse
+de recibo, de modo que la entrega se confirma más tarde por los buzones.
+Sustituye al actor de Ray que hacía de buzón de entrada del cliente.
+
+\subsubsection{Recuperación de un proceso}
+Al arrancar, el nodo abre sus bases de buzones y de presencia y purga lo caducado. No necesita sincronizarse con otras
+réplicas: sus copias desactualizadas son inocuas (fila Reconciliación de la tabla).
+En Docker, la caída del proceso provoca un reinicio automático
+(\code{on-failure}), mientras que un apagado deliberado lo mantiene caído hasta
+\code{docker start}. El dispositivo, al
+volver, reabre su base, reanuda la cola y requiere iniciar sesión de nuevo.
+
+% ---------------------------------------------------------------------
+\subsection{Mecanismos omitidos}
+\label{sec:omitidos}
+
+Además de las alternativas descartadas en la tabla, los siguientes mecanismos
+del curso no se emplean:
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}p{4.2cm}L@{}}
+\toprule
+\textbf{Mecanismo} & \textbf{Por qué no es necesario} \\
+\midrule
+Elección de líder (\emph{bully}, anillo) & No existe el papel de líder: cada
+  cliente coordina sus propias escrituras. \\
+Exclusión mutua distribuida & Ningún recurso se comparte entre procesos; dentro
+  de un proceso basta un candado local. \\
+2PC, 3PC y sagas & Ninguna operación abarca a varios dueños. \\
+\emph{Leases} de líder & No hay líder; la presencia sí es una concesión, firmada
+  por su titular. \\
+\bottomrule
+\end{tabularx}
+\end{center}

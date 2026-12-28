@@ -1,0 +1,150 @@
+\section{Operación de extremo a extremo}
+\label{sec:operacion}
+
+Esta sección sigue el envío de un texto, la operación central del
+servicio, con el receptor desconectado, por los buzones, y conectado, por la
+vía directa.
+
+\subsection{Recorrido}
+\label{sec:recorrido}
+
+Los números del diagrama corresponden a los pasos de la tabla. El camino por
+la vía directa se detalla en la sección~\ref{sec:detalle-via-directa}.
+
+\begin{center}
+\begin{tikzpicture}[
+    x=1cm, y=1cm,
+    box/.style={rectangle,rounded corners=2pt,draw=acento,fill=acentosuave,
+      font=\sffamily\small,align=center,text width=50mm,minimum height=7mm,
+      inner sep=2pt},
+    lado/.style={box,text width=34mm},
+    dec/.style={diamond,aspect=2.2,draw=acento,fill=white,
+      font=\sffamily\scriptsize,align=center,inner sep=0.5pt},
+    bien/.style={box,draw=exito,fill=exito!10},
+    mal/.style={lado,draw=aviso,fill=avisosuave},
+    arr/.style={-{Stealth[length=2mm]},thick,color=gris},
+    lbl/.style={font=\sffamily\scriptsize,text=gris},
+    paso/.style={circle,draw=acento,fill=white,font=\sffamily\scriptsize\bfseries,
+      text=acento,inner sep=0.6pt,minimum size=4mm}]
+  % columna central: receptor desconectado
+  \node[box]  (n1) at (0,0)      {Interfaz del cliente~1: \op{enviar}};
+  \node[box]  (n2) at (0,-1.15)  {Envío: cifra, firma y encola\\\estado{En cola}};
+  \node[box]  (n3) at (0,-2.35)  {Resolución de la presencia\\del cliente~2};
+  \node[dec]  (d1) at (0,-3.85)  {¿Presencia\\vigente?};
+  \node[box]  (n4) at (0,-5.5)   {Depósito en las cinco réplicas};
+  \node[dec]  (d3) at (0,-7.05)  {¿3 de 5\\confirman?};
+  \node[box,font=\sffamily\small\bfseries] (n5) at (0,-8.7) {\estado{En los buzones}~\ok};
+  \node[box]  (n6) at (0,-10.3)  {Cliente~2 inicia sesión:\\publica su presencia y recoge};
+  \node[box]  (n7) at (0,-11.5)  {Recepción: verifica, descifra,\\ordena y guarda};
+  \node[box]  (n8) at (0,-12.7)  {Encola el acuse de recibo;\\confirma la recogida};
+  \node[dec]  (d5) at (0,-14.25) {¿Presencia\\del cliente~1?};
+  \node[bien] (n9) at (0,-15.85) {Cliente~1: \estado{Entregado}~\okok};
+
+  % rama derecha: vía directa
+  \node[lado] (r1) at (5.4,-3.85) {Entrega por la\\vía directa (1,5~s)};
+  \node[dec]  (d2) at (5.4,-5.5)  {¿Acuse\\válido?};
+  \node[bien,text width=34mm] (r2) at (5.4,-7.05) {\estado{Entregado}~\okok};
+
+  % rama izquierda: reintentos
+  \node[lado] (l1) at (-5.4,-7.05) {Sigue \estado{En cola};\\espera exponencial};
+  \node[dec]  (d4) at (-5.4,-8.7)  {¿Límite de\\intentos?};
+  \node[mal]  (l2) at (-5.4,-10.3) {\estado{No entregado}~\nook};
+
+  % el acuse de recibo
+  \node[lado] (r3) at (4.7,-14.25)  {Acuse por la\\vía directa};
+  \node[lado] (l3) at (-4.7,-14.25) {Acuse a los buzones;\\el cliente~1 lo recoge};
+
+  % flechas de la columna central
+  \draw[arr] (n1) -- node[lbl,right]{enviar} (n2);
+  \draw[arr] (n2) -- (n3);
+  \draw[arr] (n3) -- (d1);
+  \draw[arr] (d1) -- node[lbl,right]{no} (n4);
+  \draw[arr] (n4) -- (d3);
+  \draw[arr] (d3) -- node[lbl,right]{sí} (n5);
+  \draw[arr,densely dotted] (n5) -- node[lbl,right]{hasta que el cliente~2 se conecta} (n6);
+  \draw[arr] (n6) -- (n7);
+  \draw[arr] (n7) -- (n8);
+  \draw[arr] (n8) -- (d5);
+  % vía directa
+  \draw[arr] (d1) -- node[lbl,above]{sí} (r1);
+  \draw[arr] (r1) -- (d2);
+  \draw[arr] (d2) -- node[lbl,right]{sí} (r2);
+  \draw[arr] (d2) -- node[lbl,above]{no} (n4);
+  % reintentos
+  \draw[arr] (d3) -- node[lbl,above]{no} (l1);
+  \draw[arr] (l1) -- (d4);
+  \draw[arr] (d4) -- node[lbl,right]{sí} (l2);
+  \draw[arr] (d4.west) -- node[lbl,above]{no} ++(-0.75,0) |- node[lbl,above,pos=0.75]{siguiente intento} (n3.west);
+  % acuse de recibo
+  \draw[arr] (d5) -- node[lbl,above]{sí} (r3);
+  \draw[arr] (d5) -- node[lbl,above]{no} (l3);
+  \draw[arr] (r3.south) |- (n9.east);
+  \draw[arr] (l3.south) |- (n9.west);
+
+  % pasos del recorrido de la tabla
+  \foreach \n/\k in {n1/1,n2/2,n4/4,n6/5,n7/6,n8/7}
+    \node[paso] at ($(\n.west)+(-0.35,0)$) {\k};
+  \node[paso] at ($(n3.east)+(0.35,0)$) {3};
+  \node[paso] at ($(d5.north)+(-0.9,0)$) {8};
+  \node[paso] at ($(n9.south)+(0,-0.4)$) {9};
+\end{tikzpicture}
+\end{center}
+
+\begin{xltabular}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.5cm}
+                               >{\raggedright\arraybackslash\small}p{2.3cm}
+                               >{\raggedright\arraybackslash\small}X
+                               >{\raggedright\arraybackslash\small}p{3.4cm}@{}}
+\toprule
+\textbf{} & \textbf{Componente} & \textbf{Acción} & \textbf{Estado persistente} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{} & \textbf{Componente} & \textbf{Acción} & \textbf{Estado persistente} \\
+\midrule
+\endhead
+1 & Interfaz y servidor de control &
+  La interfaz invoca \op{enviar} por el canal de control; el proceso del
+  dispositivo la ejecuta bajo su candado. & — \\
+2 & Envío &
+  Comprueba que el contacto está activo y el tamaño del texto; asigna el número de secuencia (último más uno) y la marca de Lamport (máxima más uno); cifra
+  para la clave pública del receptor y firma el sobre. &
+  Cola del cliente~1: \estado{En cola}. \\
+3 & Entrega &
+  Ronda inmediata. El mensaje es la cabeza de su conversación: los
+  posteriores esperan hasta que se acepte, se entregue o quede como no
+  entregado. La presencia
+  del cliente~2 se resuelve con una lectura de quórum (sección~\ref{sec:detalle-replicacion}); no hay registro vigente, así
+  que no se intenta la vía directa. & — \\
+4 & Entrega, buzones &
+  El sobre se deposita en las cinco réplicas; cada nodo valida el formato y
+  lo guarda con caducidad de 14~días. Con al menos tres confirmaciones, la operación
+  devuelve \estado{En los buzones}~\ok. &
+  Buzones: el sobre, en las réplicas que confirmaron. Cola: \ok. \\
+5 & Aplicación del cliente~2 &
+  Al iniciar sesión abre el puerto de la vía directa, comprueba los nodos y
+  publica su presencia con esa dirección. La primera ronda periódica recoge
+  con una petición firmada; es una lectura de quórum y une los sobres
+  por id. &
+  Directorio: presencia del cliente~2. \\
+6 & Recepción &
+  Por sobre: destinatario, duplicado por id, remitente conocido, firma,
+  descifrado y análisis estricto. Ordena por el número de secuencia del remitente y
+  guarda en una transacción. &
+  Historial del cliente~2: el mensaje y el estado de orden. \\
+7 & Acuses &
+  Encola un acuse de recibo por remitente, un mensaje cifrado y firmado
+  como cualquier otro, y después confirma a las réplicas, sin esperar
+  respuesta, que borren los sobres. Si el dispositivo cae entre ambos pasos,
+  los sobres se recogen de nuevo, se descartan como duplicados y vuelven a
+  confirmarse. &
+  Cola del cliente~2: el acuse. Buzones: sobre borrado. \\
+8 & Entrega en el cliente~2 &
+  En la misma ronda resuelve la presencia del cliente~1, que anuncia
+  dirección, y le entrega el acuse por la vía directa. &
+  Cola del cliente~2: acuse \estado{Entregado}. \\
+9 & Recepción en el cliente~1 &
+  Verifica y guarda el acuse, marca el mensaje como entregado y devuelve un
+  acuse directo firmado. La interfaz lo muestra por \op{esperar cambios}. &
+  Cola del cliente~1: \okok. \\
+\bottomrule
+\end{xltabular}

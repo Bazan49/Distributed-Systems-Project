@@ -1,0 +1,18 @@
+\section*{Introducción}
+\addcontentsline{toc}{section}{Introducción}
+\label{sec:introduccion}
+
+P08 es un servicio de mensajería uno a uno para usuarios que se desconectan con
+frecuencia, sin una base de datos central que almacene las conversaciones. Cada
+usuario se identifica por un par de claves generado en su dispositivo, y los
+mensajes se cifran y firman de extremo a extremo. Un conjunto de nodos de
+servicio guarda, replicados, los mensajes dirigidos a usuarios desconectados,
+sin poder leerlos. El servicio garantiza la entrega diferida, sin duplicados y
+en el orden del remitente.
+
+En la Fase~1 el sistema se ejecutó sobre Ray, que aportaba la comunicación
+entre procesos, el descubrimiento por nombre y el reinicio de los procesos
+caídos. En esta fase Ray desaparece. La red, mediante un RPC propio sobre TCP,
+el descubrimiento de nodos, la replicación con quórum, la detección de fallos y
+la recuperación pasan a ser código del proyecto, y el sistema se despliega en
+procesos locales o en contenedores Docker.
