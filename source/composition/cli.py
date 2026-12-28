@@ -111,7 +111,7 @@ def connect(
     endpoint = read_control_file(options.control_file)
     if endpoint is None or not device_answers(endpoint):
         print(
-            f"El dispositivo «{options.device}» no está en marcha. Arráncalo antes:\n"
+            f'The device "{options.device}" is not running. Start it first:\n'
             f"  python -m source.composition.device_main --device {options.device}",
             file=err if err is not None else sys.stderr,
         )

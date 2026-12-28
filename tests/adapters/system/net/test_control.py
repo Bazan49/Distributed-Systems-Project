@@ -456,6 +456,7 @@ def test_the_cli_works_over_the_control_port(world: World, serve: Serve) -> None
         remote,
         "Alice",
         PASSWORD,
+        PASSWORD,
         "2",
         bob.profile().link,
         bob_accepts,
@@ -468,12 +469,12 @@ def test_the_cli_works_over_the_control_port(world: World, serve: Serve) -> None
         "esto no es un enlace",
         "0",
     )
-    assert "¡Cuenta creada! Hola, Alice." in out.output
-    assert "Solicitud enviada a Bob" in out.output
-    assert "Tú: hola, Bob   ✓✓ entregado" in out.output
-    assert any(line.endswith("] Bob: hola, Alice") for line in out.lines)
-    assert "El mensaje está vacío o es demasiado largo." in out.output
-    assert "El enlace no es válido" in out.output
+    assert "Account created. Hi, Alice!" in out.output
+    assert "Request sent to Bob" in out.output
+    assert any(line.endswith("You  hola, Bob  ✓✓") for line in out.lines)
+    assert any(line.endswith("Bob  hola, Alice") for line in out.lines)
+    assert "The message is empty or too long." in out.output
+    assert "The link is not valid" in out.output
     assert out.redraws == 1
 
 
@@ -487,5 +488,5 @@ def test_the_cli_closes_when_the_device_stops(
         return "4"  # the profile
 
     out = run(remote, the_device_stops)
-    assert "dejó de responder" in out.output
-    assert out.lines[-1] == "Hasta luego."
+    assert "stopped responding" in out.output
+    assert out.lines[-1] == "Goodbye."

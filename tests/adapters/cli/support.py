@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from source.adapters.cli.console import Wakeup
+from source.adapters.cli.style import plain
 from source.adapters.memory.clock import ManualClock
 from source.adapters.memory.crypto import FakeCrypto
 from source.adapters.memory.local_store import MemoryLocalStore
@@ -50,16 +51,21 @@ class ScriptedConsole:
     In a conversation, ``Arrives`` and ``NothingNew`` play what happens while
     the user is looking at the screen without typing: they are not answers,
     the next item is. ``redraws`` counts the automatic redraws.
+
+    ``lines`` and ``prompts`` are the text as the user reads it, without
+    colours, one line per item; ``raw`` keeps what was shown, colours included.
     """
 
     def __init__(self, *answers: Answer) -> None:
         self._answers = list(answers)
         self.lines: list[str] = []
         self.prompts: list[str] = []
+        self.raw: list[str] = []
+        self.secrets: list[str] = []  # the prompts whose answer was hidden
         self.redraws = 0
 
     def _next(self, prompt: str) -> str | None:
-        self.prompts.append(prompt)
+        self.prompts.append(plain(prompt))
         if not self._answers:
             raise EOFError
         answer = self._answers.pop(0)
@@ -99,13 +105,15 @@ class ScriptedConsole:
         return self._next(prompt)
 
     def secret(self, prompt: str) -> str:
+        self.secrets.append(plain(prompt))
         answer = self._next(prompt)
         if answer is None:
             raise AssertionError("Esc cannot be used for a secret")
         return answer
 
     def show(self, text: str = "") -> None:
-        self.lines.append(text)
+        self.raw.append(text)
+        self.lines.extend(plain(text).split("\n"))
 
     @property
     def output(self) -> str:

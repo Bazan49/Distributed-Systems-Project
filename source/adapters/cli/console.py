@@ -7,6 +7,10 @@ Nothing is redrawn on a timer. While the user types in a conversation, the
 console waits for TWO things at once: a key, or a ``Wakeup`` that another
 thread sets when something new arrived. Only then it redraws the screen
 (``on_wakeup``), keeping what the user was typing.
+
+The screens write their text with colours (``style``). The terminal keeps
+them only when the output is a terminal that shows them: not when it goes to
+a file or a pipe, nor when ``NO_COLOR`` is set (https://no-color.org).
 """
 
 from __future__ import annotations
@@ -21,7 +25,9 @@ import time
 from collections.abc import Callable
 from typing import Protocol, cast
 
-__all__ = ["Console", "TerminalConsole", "Wakeup"]
+from source.adapters.cli.style import plain
+
+__all__ = ["Console", "TerminalConsole", "Wakeup", "supports_color"]
 
 
 class Wakeup:
@@ -104,11 +110,33 @@ class Console(Protocol):
         ...
 
 
+def supports_color() -> bool:
+    """True if the output is a terminal that shows colours and nobody refused them."""
+    if "NO_COLOR" in os.environ or os.environ.get("TERM") == "dumb":
+        return False
+    if not sys.stdout.isatty():
+        return False
+    # The classic Windows console shows the codes as text; Windows Terminal
+    # (WT_SESSION) and the terminals that set TERM interpret them.
+    return os.name != "nt" or "WT_SESSION" in os.environ or "TERM" in os.environ
+
+
 class TerminalConsole:
-    """The real terminal."""
+    """The real terminal.
+
+    Args:
+        color: keep the colours of the text; None = only if the terminal
+            supports them (``supports_color``).
+    """
+
+    def __init__(self, *, color: bool | None = None) -> None:
+        self._color = supports_color() if color is None else color
+
+    def _text(self, text: str) -> str:
+        return text if self._color else plain(text)
 
     def ask(self, prompt: str) -> str:
-        return input(prompt)
+        return input(self._text(prompt))
 
     def ask_or_escape(
         self,
@@ -117,6 +145,7 @@ class TerminalConsole:
         wakeup: Wakeup | None = None,
         on_wakeup: Callable[[], None] | None = None,
     ) -> str | None:
+        prompt = self._text(prompt)
         if not sys.stdin.isatty():
             answer = input(prompt)
             return None if answer == "\x1b" else answer
@@ -272,7 +301,7 @@ class TerminalConsole:
                 sys.stdout.flush()
 
     def secret(self, prompt: str) -> str:
-        return getpass.getpass(prompt)
+        return getpass.getpass(self._text(prompt))
 
     def show(self, text: str = "") -> None:
-        print(text, flush=True)
+        print(self._text(text), flush=True)
