@@ -74,6 +74,7 @@ from source.application.use_cases.identity import (
 from source.application.use_cases.send_message import (
     ContactNotActiveError,
     UnknownContactError,
+    UnknownMessageError,
 )
 from source.domain.canonical import (
     FormatError,
@@ -145,6 +146,7 @@ ERRORS: tuple[ClientErrorKind, ...] = (
     ClientErrorKind("no_pending_request", NoPendingRequestError),
     ClientErrorKind("unknown_contact", UnknownContactError),
     ClientErrorKind("contact_not_active", ContactNotActiveError),
+    ClientErrorKind("unknown_message", UnknownMessageError),
     ClientErrorKind("not_logged_in", NotLoggedInError),
     ClientErrorKind("store", StoreError),
     ClientErrorKind("invalid", ValueError),
@@ -395,6 +397,9 @@ PASSWORD = Codec(write=_same, read=_text_in, too_long=WrongPasswordError)
 LINK = Codec(write=_same, read=_text_in, too_long=InvalidLinkError)
 COUNT = Codec(write=_same, read=_int_in)
 USER = Codec(write=lambda user: user.value, read=lambda v: UserId(_text_in(v)))
+MESSAGE = Codec(
+    write=lambda message: message.value, read=lambda v: MessageId(_text_in(v))
+)
 STATE = Codec(write=lambda state: state.value, read=lambda v: ContactState(_text_in(v)))
 PROFILE = Codec(write=_profile_out, read=_profile_in)
 VIEW = Codec(write=_view_out, read=_view_in)
@@ -542,6 +547,7 @@ OPERATIONS: dict[str, Operation] = {
         _op("remove_contact", BOOL, user=USER),
         # conversations
         _op("send", OUTGOING, to=USER, body=TEXT),
+        _op("retry", OUTGOING, message=MESSAGE),
         _op("history", _many(ENTRY), contact=USER, limit=COUNT),
         # network: the interfaces only ask for a round, they never read it
         _op("tick", NOTHING),

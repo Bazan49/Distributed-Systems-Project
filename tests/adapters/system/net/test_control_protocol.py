@@ -74,6 +74,7 @@ def test_every_result_of_a_real_client_comes_back_equal() -> None:
     assert round_trip("send", sent) == sent
     retried = dataclasses.replace(sent, attempts=2, next_attempt_at_ms=12_345)
     assert round_trip("send", retried) == retried
+    assert round_trip("retry", retried) == retried
     history = alice.history(bob_id)
     assert len(history) == 2 and round_trip("history", history) == history
     for value in (True, False):
@@ -139,6 +140,7 @@ def test_the_arguments_come_back_equal() -> None:
         ("contacts", (ContactState.INCOMING_REQUEST,)),
         ("accept", (user,)),
         ("send", (user, "hola")),
+        ("retry", (MessageId("ab" * 16),)),
         ("history", (user, 50)),
         ("wait_for_change", (-1, MAX_WAIT_MS)),
         ("profile", ()),
@@ -164,6 +166,8 @@ def test_the_wrong_number_of_arguments_is_a_bug_of_the_caller() -> None:
         ("login", {}),
         ("login", {"password": "x", "extra": 1}),
         ("history", {"contact": "x", "limit": 5}),  # not a user id
+        ("retry", {"message": "x"}),  # not a message id
+        ("retry", {"message": 5}),
         ("contacts", {"state": "friend"}),
         ("wait_for_change", {"after": -1, "wait_ms": MAX_WAIT_MS + 1}),
         ("wait_for_change", {"after": -1, "wait_ms": True}),

@@ -38,11 +38,12 @@ from source.application.use_cases.identity import (
 from source.application.use_cases.send_message import (
     ContactNotActiveError,
     UnknownContactError,
+    UnknownMessageError,
 )
 from source.domain.canonical import canonical_json
 from source.domain.contacts import ContactState
 from source.domain.endpoint import Endpoint
-from source.domain.identifiers import UserId
+from source.domain.identifiers import MessageId, UserId
 from source.domain.node_replies import ErrorCode, NodeError
 from tests.adapters.cli.support import (
     PASSWORD,
@@ -123,6 +124,7 @@ def test_the_remote_sees_exactly_what_the_device_has(
     assert sent.body == "hola, Bob" and sent.envelope.receiver == bob_id
     assert remote.history(bob_id) == alice.history(bob_id)
     assert remote.history(bob_id, 1) == alice.history(bob_id, 1)
+    assert remote.retry(sent.message_id) == alice.retry(sent.message_id)
 
     added = remote.add_contact(carol.profile().link)
     assert added.outcome is AddOutcome.REQUEST_SENT
@@ -180,6 +182,8 @@ def test_each_error_of_the_client_arrives_as_itself(world: World, serve: Serve) 
         remote.send(bob_id, "hola")
     with pytest.raises(NoPendingRequestError):
         remote.accept(bob_id)
+    with pytest.raises(UnknownMessageError):
+        remote.retry(MessageId("ab" * 16))
     remote.add_contact(bob.profile().link)
     with pytest.raises(ContactNotActiveError):
         remote.send(bob_id, "hola")
@@ -452,6 +456,7 @@ def test_the_cli_works_over_the_control_port(world: World, serve: Serve) -> None
         remote,
         "Alice",
         PASSWORD,
+        PASSWORD,
         "2",
         bob.profile().link,
         bob_accepts,
@@ -464,12 +469,12 @@ def test_the_cli_works_over_the_control_port(world: World, serve: Serve) -> None
         "esto no es un enlace",
         "0",
     )
-    assert "¡Cuenta creada! Hola, Alice." in out.output
-    assert "Solicitud enviada a Bob" in out.output
-    assert "Tú: hola, Bob   ✓✓ entregado" in out.output
-    assert any(line.endswith("] Bob: hola, Alice") for line in out.lines)
-    assert "El mensaje está vacío o es demasiado largo." in out.output
-    assert "El enlace no es válido" in out.output
+    assert "Account created. Hi, Alice!" in out.output
+    assert "Request sent to Bob" in out.output
+    assert any(line.endswith("You  hola, Bob  ✓✓") for line in out.lines)
+    assert any(line.endswith("Bob  hola, Alice") for line in out.lines)
+    assert "The message is empty or too long." in out.output
+    assert "The link is not valid" in out.output
     assert out.redraws == 1
 
 
@@ -483,5 +488,5 @@ def test_the_cli_closes_when_the_device_stops(
         return "4"  # the profile
 
     out = run(remote, the_device_stops)
-    assert "dejó de responder" in out.output
-    assert out.lines[-1] == "Hasta luego."
+    assert "stopped responding" in out.output
+    assert out.lines[-1] == "Goodbye."

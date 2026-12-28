@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from source.adapters.memory.clock import ManualClock
@@ -14,6 +16,7 @@ from source.application.use_cases.send_message import (
     ContactNotActiveError,
     SendMessageService,
     UnknownContactError,
+    UnknownMessageError,
 )
 from source.domain.canonical import FormatError
 from source.domain.contacts import Contact, ContactState
@@ -24,7 +27,8 @@ from source.domain.envelope import (
     MessageContent,
     MessageKind,
 )
-from source.domain.identifiers import Alias, ConversationId, UserId
+from source.domain.identifiers import Alias, ConversationId, MessageId, UserId
+from source.domain.messages import OutgoingMessage
 from source.domain.outgoing_status import OutgoingStatus
 from tests.support.builders import (
     ALICE,
@@ -377,3 +381,83 @@ def test_a_seq_taken_meanwhile_is_refused_by_the_store(
     with pytest.raises(AlreadyExistsError):
         service.send_text(ALICE_SESSION, BOB.user_id, "two")
     assert store.list_outgoing() == [first]
+
+
+# ---------------- retrying an expired text ----------------
+
+
+def expire(store: MemoryLocalStore, message: OutgoingMessage) -> OutgoingMessage:
+    """The sender gives up on ``message``, as delivery does after its last attempt."""
+    expired = replace(message, status=OutgoingStatus.EXPIRED, attempts=12)
+    store.update_outgoing(expired)
+    return expired
+
+
+def test_an_expired_text_goes_back_to_the_queue_exactly_as_it_was(
+    service: SendMessageService, store: MemoryLocalStore, clock: ManualClock
+) -> None:
+    sent = expire(store, service.send_text(ALICE_SESSION, BOB.user_id, "hola"))
+    clock.advance(60_000)
+
+    again = service.requeue(sent.message_id)
+
+    # The same envelope (id, seq, bytes): only its delivery state starts over.
+    assert again == replace(sent, status=OutgoingStatus.QUEUED, attempts=0)
+    assert store.get_outgoing(sent.message_id) == again
+    assert store.list_due_outgoing(clock.now_ms()) == [again]
+
+
+@pytest.mark.parametrize(
+    "status",
+    [OutgoingStatus.QUEUED, OutgoingStatus.ACCEPTED, OutgoingStatus.DELIVERED],
+)
+def test_a_text_that_did_not_expire_is_left_as_it_is(
+    service: SendMessageService, store: MemoryLocalStore, status: OutgoingStatus
+) -> None:
+    sent = service.send_text(ALICE_SESSION, BOB.user_id, "hola")
+    current = replace(sent, status=status, attempts=3)
+    store.update_outgoing(current)
+
+    assert service.requeue(sent.message_id) is None
+    assert store.get_outgoing(sent.message_id) == current
+
+
+def test_retrying_a_message_never_sent_is_refused(service: SendMessageService) -> None:
+    with pytest.raises(UnknownMessageError):
+        service.requeue(MessageId("ab" * 16))
+
+
+def test_only_a_text_can_be_retried(
+    service: SendMessageService, store: MemoryLocalStore
+) -> None:
+    request = service.queue(
+        ALICE_SESSION,
+        make_contact(CARLA, state=ContactState.OUTGOING_REQUEST),
+        MessageKind.CONTACT_REQUEST,
+        "",
+    )
+    expire(store, request)
+    with pytest.raises(UnknownMessageError):
+        service.requeue(request.message_id)
+
+
+def test_a_text_to_someone_no_longer_a_contact_is_not_retried(
+    service: SendMessageService, store: MemoryLocalStore
+) -> None:
+    sent = expire(store, service.send_text(ALICE_SESSION, BOB.user_id, "hola"))
+    store.delete_contact(BOB.user_id)
+
+    with pytest.raises(UnknownContactError):
+        service.requeue(sent.message_id)
+    assert store.get_outgoing(sent.message_id) == sent
+
+
+def test_a_text_to_a_contact_not_active_any_more_is_not_retried(
+    service: SendMessageService, store: MemoryLocalStore
+) -> None:
+    sent = expire(store, service.send_text(ALICE_SESSION, BOB.user_id, "hola"))
+    store.save_contact(make_contact(BOB, state=ContactState.INCOMING_REQUEST))
+
+    with pytest.raises(ContactNotActiveError):
+        service.requeue(sent.message_id)
+    assert store.get_outgoing(sent.message_id) == sent

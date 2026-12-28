@@ -5,7 +5,7 @@ the mailboxes), up to once per mailbox replica, in any order. Every one goes
 through the same pipeline, cheapest checks first:
 
 1. **Addressed to me?** Otherwise it is not ours to store or to confirm.
-2. **Already seen?** (``LocalStorePort.has_received``.) With three mailbox
+2. **Already seen?** (``LocalStorePort.has_received``.) With five mailbox
    replicas most arrivals are copies, so this check runs BEFORE any
    cryptography: a copy costs one index lookup, not a verify and a decrypt.
 3. **Sender known?** The public key that verifies the signature comes from

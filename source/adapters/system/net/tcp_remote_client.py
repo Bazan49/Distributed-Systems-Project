@@ -36,7 +36,7 @@ from source.application.use_cases.contacts import AddResult, ContactView
 from source.domain.canonical import FormatError
 from source.domain.contacts import ContactState
 from source.domain.endpoint import Endpoint
-from source.domain.identifiers import UserId
+from source.domain.identifiers import MessageId, UserId
 from source.domain.messages import OutgoingMessage
 
 __all__ = ["ControlError", "TcpRemoteClient"]
@@ -158,6 +158,10 @@ class TcpRemoteClient:
     # conversations
     def send(self, to: UserId, body: str) -> OutgoingMessage:
         result: OutgoingMessage = self._call("send", to, body)
+        return result
+
+    def retry(self, message_id: MessageId) -> OutgoingMessage:
+        result: OutgoingMessage = self._call("retry", message_id)
         return result
 
     def history(self, contact: UserId, limit: int = 50) -> list[HistoryEntry]:

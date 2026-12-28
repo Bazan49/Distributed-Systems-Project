@@ -5,7 +5,7 @@ import itertools
 import pytest
 
 from source.domain.outgoing_status import OutgoingStatus as S
-from source.domain.outgoing_status import advance, can_transition
+from source.domain.outgoing_status import advance, can_retry, can_transition
 
 # Independent specification of the legal transition table.
 # If _ALLOWED changes, this must change too, or the test fails.
@@ -62,3 +62,14 @@ def test_any_event_order_ends_delivered_if_delivery_happened() -> None:
         for event in order:
             state = advance(state, event)
         assert state is S.DELIVERED, order
+
+
+@pytest.mark.parametrize("status", list(S))
+def test_only_an_expired_message_can_be_retried(status: S) -> None:
+    """The user may send again only what the sender stopped trying."""
+    assert can_retry(status) == (status is S.EXPIRED)
+
+
+def test_no_network_event_moves_an_expired_message_back_to_the_queue() -> None:
+    """Going back to QUEUED is the user's decision, never an observed event."""
+    assert advance(S.EXPIRED, S.QUEUED) is S.EXPIRED

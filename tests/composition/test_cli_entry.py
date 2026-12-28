@@ -84,7 +84,7 @@ def test_without_a_device_it_says_how_to_start_one(
     code = run(["--device", "alice", "--config", str(config_file)], console)
     assert code == EXIT_NOT_RUNNING
     err = capsys.readouterr().err
-    assert "«alice» no está en marcha" in err
+    assert '"alice" is not running' in err
     assert "device_main --device alice" in err
     assert console.prompts == []  # the interface never opened
     assert [call["process"] for call in no_log_file] == ["cli-alice"]
@@ -121,6 +121,7 @@ def test_the_interface_works_against_a_running_device(
     console = ScriptedConsole(
         "Alice",
         PASSWORD,
+        PASSWORD,
         "2",  # add a contact
         bob.host.profile().link,
         bob_accepts,
@@ -132,8 +133,9 @@ def test_the_interface_works_against_a_running_device(
     code = run(["--device", "alice", "--config", str(config_file)], console)
 
     assert code == EXIT_OK
-    assert "¡Cuenta creada! Hola, Alice." in console.output
-    assert "Tú: hola, Bob   ✓✓ entregado" in console.output  # directly, over TCP
+    assert "Account created. Hi, Alice!" in console.output
+    # directly, over TCP
+    assert any(line.endswith("You  hola, Bob  ✓✓") for line in console.lines)
     assert bob.host.history(alice.host.profile().user_id)[-1].body == "hola, Bob"
     assert alice.host.logged_in()  # closing the interface leaves the device on
 
@@ -147,11 +149,11 @@ def test_the_interface_closes_when_the_device_stops(
         alice.close()
         return "Alice"
 
-    console = ScriptedConsole(the_device_stops, PASSWORD)
+    console = ScriptedConsole(the_device_stops, PASSWORD, PASSWORD)
     code = run(["--device", "alice", "--config", str(config_file)], console)
     assert code == EXIT_OK
-    assert "dejó de responder" in console.output
-    assert console.lines[-1] == "Hasta luego."
+    assert "stopped responding" in console.output
+    assert console.lines[-1] == "Goodbye."
 
 
 # ============================ the real processes ============================
@@ -217,5 +219,5 @@ def test_the_cli_process_reaches_a_device_process(
     )
     assert finished.returncode == EXIT_OK, finished.stderr
     assert "Alice" in finished.stdout
-    assert finished.stdout.rstrip().endswith("Hasta luego.")
+    assert finished.stdout.rstrip().endswith("Goodbye.")
     assert (config.log_dir or Path()).joinpath("cli-alice.jsonl").exists()

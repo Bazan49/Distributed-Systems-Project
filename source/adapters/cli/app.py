@@ -6,13 +6,19 @@ Flow::
          └──► account, logged out ────────► log in ──────────┤
                                                               ▼
                                                          main menu
-        1 conversations   (choose an active contact, then chat)
+        1 conversations   (the chats, newest first, with their last message;
+                           choose one to chat; /retry sends again what
+                           could not be delivered)
         2 add a contact   (paste their contact link)
-        3 pending requests (accept or reject each one)
+        3 contact requests (accept or reject each one)
         4 my contacts     (every contact and its state; remove one)
-        5 my profile      (id, fingerprint and my contact link to share)
+        5 my profile      (alias and my contact link to share)
         6 log out         (back to the log-in screen)
         0 exit
+
+Each message of mine ends with a mark instead of words: a clock (queued),
+one tick (in the mailboxes), two ticks (delivered) or a cross (could not be
+delivered). The colours come from ``style``.
 
 Nothing is refreshed on a timer:
 
@@ -40,29 +46,55 @@ from source.adapters.cli.client_api import ClientApi, ClientUnavailableError
 from source.adapters.cli.console import Console, Wakeup
 from source.adapters.cli.render import (
     ADD_OUTCOME,
-    STATUS_LABEL,
+    ME,
+    STATE_LABEL,
+    STATUS_MARK,
     contact_line,
+    contact_name,
+    conversation_line,
     describe_error,
+    done,
+    failed,
+    format_time,
     header,
     history_lines,
     look_alike_warning,
+    menu_line,
+    message_line,
+    name_width,
     profile_lines,
     short_id,
 )
+from source.adapters.cli.style import greeting, key, muted, notice, plain, tick
 from source.application.observability import get_logger
 from source.application.ports.errors import StoreError
-from source.application.use_cases.client_app import HistoryEntry
+from source.application.use_cases.client_app import EntryKind, HistoryEntry
 from source.application.use_cases.contacts import ContactView
 from source.domain.contacts import ContactState
-from source.domain.identifiers import UserId
+from source.domain.identifiers import MessageId, UserId
+from source.domain.outgoing_status import OutgoingStatus
 
 __all__ = ["Cli"]
 
 log = get_logger(__name__)
 T = TypeVar("T")
 
-INVALID_ALIAS = "El alias no es válido: de 1 a 64 caracteres, sin espacios al principio ni al final."
-INVALID_BODY = "El mensaje está vacío o es demasiado largo."
+INVALID_ALIAS = (
+    "The alias is not valid: 1 to 64 characters, with no spaces at the start or end."
+)
+INVALID_BODY = "The message is empty or too long."
+
+# Typed in a conversation, it is not sent: it sends again my texts there that
+# could not be delivered (the same messages, so each fills its place).
+RETRY_COMMAND = "/retry"
+RETRY_HINT = (
+    f"Some messages could not be sent. Type {RETRY_COMMAND} to send them again."
+)
+
+MENU_PROMPT = "  Choose an option: "
+CHAT_PROMPT = f"  {key('>')} "
+CHAT_HELP = "  Type a message and press Enter to send it · Esc to go back"
+RULE = "  " + "─" * 44
 
 
 class _Failed:
@@ -173,10 +205,15 @@ class Cli:
         except (EOFError, KeyboardInterrupt):
             self._io.show()
         except ClientUnavailableError:
-            self._io.show("El cliente de este dispositivo dejó de responder.")
+            self._io.show(
+                failed(
+                    "The service on this device stopped responding. "
+                    "Check that it is still running and open the app again."
+                )
+            )
         finally:
             self._watcher.stop()
-        self._io.show("Hasta luego.")
+        self._io.show(greeting("Goodbye."))
 
     # ---- calls to the client ----
     def _attempt(
@@ -197,25 +234,35 @@ class Cli:
                 raise  # a bug: do not hide it
             if isinstance(exc, StoreError):
                 log.exception("cli.store_failed", screen=screen)
-            self._io.show(f"  ✗ {message}")
+            self._io.show(failed(message))
             return _FAILED
+
+    def _subtitle(self) -> str:
+        where = f" · device {self._device}" if self._device else ""
+        return f"Secure messaging{where}"
 
     # ---- account ----
     def _enter(self) -> bool:
         """Create the account or log in; False if the user wants to exit."""
-        where = f" · dispositivo {self._device}" if self._device else ""
-        self._io.show(header(f"Mensajería segura{where}"))
         if self._client.is_registered():
+            self._io.show(header("Log in", self._subtitle()))
             return self._login()
+        self._io.show(header("Create an account", self._subtitle()))
         return self._register()
 
     def _register(self) -> bool:
-        self._io.show("Este dispositivo todavía no tiene cuenta. Vamos a crear una.")
+        self._io.show(f"  {greeting('Welcome.')} Create your account to get started.")
+        self._io.show(muted("  To exit, leave the alias empty and press Enter."))
         while True:
-            alias = self._io.ask("Tu alias (Enter vacío para salir): ").strip()
+            alias = self._io.ask("  Alias: ").strip()
             if not alias:
                 return False
-            password = self._io.ask("Contraseña: ")
+            # Hidden, like at the log-in; so it is typed twice, since a typo
+            # here would leave the account locked (there is no reset).
+            password = self._io.secret("  Password: ")
+            if self._io.secret("  Repeat the password: ") != password:
+                self._io.show(failed("The passwords do not match. Try again."))
+                continue
 
             profile = self._attempt(
                 "register",
@@ -226,19 +273,24 @@ class Cli:
             )
             if isinstance(profile, _Failed):
                 continue
-            self._io.show(f"\n¡Cuenta creada! Hola, {profile.alias.value}.")
+            self._io.show()
+            self._io.show(
+                done(f"Account created. {greeting(f'Hi, {profile.alias.value}!')}")
+            )
+            self._io.show()
             for line in profile_lines(profile):
                 self._io.show(line)
             return True
 
     def _login(self) -> bool:
+        self._io.show(muted("  To exit, leave the password empty and press Enter."))
         while True:
-            password = self._io.secret("Contraseña (Enter vacío para salir): ")
+            password = self._io.secret("  Password: ")
             if not password:
                 return False
             profile = self._attempt("login", self._client.login, password)
             if not isinstance(profile, _Failed):
-                self._io.show(f"Hola de nuevo, {profile.alias.value}.")
+                self._io.show(f"  {greeting(f'Welcome back, {profile.alias.value}.')}")
                 return True
 
     # ---- main menu ----
@@ -254,16 +306,21 @@ class Cli:
         while True:
             if not self._render_main_menu():
                 return False
-            choice = self._io.ask("Elige una opción: ").strip()
+            choice = self._io.ask(MENU_PROMPT).strip()
             if choice == "0":
                 return False
             if choice == "6":
                 self._client.logout()
-                self._io.show("Sesión cerrada: ya no recibes mensajes directos.")
+                self._io.show(
+                    done(
+                        "Logged out. Messages sent to you will wait for you "
+                        "until you log in again."
+                    )
+                )
                 return True
             action = actions.get(choice)
             if action is None:
-                self._io.show("  ✗ Opción no válida.")
+                self._io.show(failed("Invalid option. Type one of the numbers."))
             else:
                 action()
 
@@ -273,19 +330,19 @@ class Cli:
         contacts = self._attempt("menu", self._client.contacts)
         if isinstance(profile, _Failed) or isinstance(contacts, _Failed):
             return False
-        active = sum(v.contact.state is ContactState.ACTIVE for v in contacts)
         pending = sum(
             v.contact.state is ContactState.INCOMING_REQUEST for v in contacts
         )
-        self._io.show(header(f"{profile.alias.value} ({short_id(profile.user_id)})"))
-        self._io.show(f"Contactos: {active} · Solicitudes pendientes: {pending}")
-        self._io.show(" 1. Conversaciones")
-        self._io.show(" 2. Agregar contacto")
-        self._io.show(f" 3. Solicitudes pendientes ({pending})")
-        self._io.show(" 4. Mis contactos")
-        self._io.show(" 5. Mi perfil y mi enlace")
-        self._io.show(" 6. Cerrar sesión")
-        self._io.show(" 0. Salir")
+        badge = notice(f"{pending} pending") if pending else ""
+        self._io.show(header(profile.alias.value, self._subtitle()))
+        self._io.show(menu_line("1", "Conversations"))
+        self._io.show(menu_line("2", "Add a contact"))
+        self._io.show(menu_line("3", "Contact requests", badge))
+        self._io.show(menu_line("4", "My contacts"))
+        self._io.show(menu_line("5", "My profile and link"))
+        self._io.show(menu_line("6", "Log out"))
+        self._io.show(menu_line("0", "Exit"))
+        self._io.show()
         return True
 
     def _choose(
@@ -293,33 +350,58 @@ class Cli:
         views: Sequence[ContactView],
         prompt: str,
         *,
-        line: Callable[[int, ContactView], str] = contact_line,
+        line: Callable[[int, ContactView], str],
     ) -> ContactView | None:
         for number, view in enumerate(views, 1):
             self._io.show(line(number, view))
+        self._io.show()
         answer = self._io.ask(prompt).strip()
         if not answer:
             return None
         if answer.isdigit() and 1 <= int(answer) <= len(views):
             return views[int(answer) - 1]
-        self._io.show("  ✗ Número no válido.")
+        self._io.show(failed("Invalid number."))
         return None
 
     # ---- 1. conversations ----
     def _conversations(self) -> None:
-        self._io.show(header("Conversaciones"))
+        self._io.show(header("Conversations"))
         active = self._attempt(
             "conversations", self._client.contacts, ContactState.ACTIVE
         )
         if isinstance(active, _Failed):
             return
         if not active:
-            self._io.show("Aún no tienes contactos activos: agrega uno (opción 2).")
+            self._io.show(
+                muted(
+                    "  You have no active contacts yet. "
+                    "Add one with option 2 of the menu."
+                )
+            )
             return
+        last: dict[UserId, HistoryEntry | None] = {}
+        for view in active:
+            lines = self._attempt(
+                "conversations", self._client.history, view.contact.user_id, 1
+            )
+            if isinstance(lines, _Failed):
+                return
+            last[view.contact.user_id] = lines[-1] if lines else None
+        # Most recent first; conversations without messages last, by alias.
+        ordered = sorted(active, key=lambda v: v.contact.alias.value.casefold())
+        ordered.sort(key=lambda v: _recency(last[v.contact.user_id]))
+        names = {v.contact.user_id: contact_name(v) for v in ordered}
+        width = max(len(plain(name)) for name in names.values())
         chosen = self._choose(
-            active,
-            "¿Con quién? (número, Enter para volver): ",
-            line=lambda number, view: f"{number:>3}. {view.contact.alias.value}",
+            ordered,
+            "  Conversation number (Enter to go back): ",
+            line=lambda number, view: conversation_line(
+                number,
+                names[view.contact.user_id],
+                last[view.contact.user_id],
+                width=width,
+                tz=self._tz,
+            ),
         )
         if chosen is not None:
             self._chat(chosen)
@@ -332,7 +414,7 @@ class Cli:
         try:
             while True:
                 text = self._io.ask_or_escape(
-                    "> ",
+                    CHAT_PROMPT,
                     wakeup=self._wakeup,
                     on_wakeup=lambda: self._render_chat(view),
                 )
@@ -342,6 +424,9 @@ class Cli:
                     self._client.tick()
                     self._show_history(view)
                     continue
+                if text.strip() == RETRY_COMMAND:
+                    self._retry_expired(view)
+                    continue
                 sent = self._attempt(
                     "chat",
                     self._client.send,
@@ -350,7 +435,16 @@ class Cli:
                     invalid_value=INVALID_BODY,
                 )
                 if not isinstance(sent, _Failed):
-                    self._io.show(f"  Tú: {text}   {STATUS_LABEL[sent.status]}")
+                    self._io.show(
+                        message_line(
+                            format_time(sent.sent_at_ms, self._tz),
+                            ME,
+                            text,
+                            mine=True,
+                            width=name_width(contact.alias.value),
+                            mark=STATUS_MARK[sent.status],
+                        )
+                    )
         finally:
             self._watcher.unwatch()
             self._shown = None
@@ -361,14 +455,10 @@ class Cli:
         return latest != self._shown
 
     def _render_chat(self, view: ContactView) -> None:
-        alias = view.contact.alias.value
-        self._io.show(header(f"Conversación con {alias}"))
-        for line in look_alike_warning(view):
-            self._io.show(line)
-        self._io.show(
-            "Los mensajes nuevos aparecen solos · Enter vacío: actualizar · "
-            "Esc: volver al menú"
-        )
+        contact = view.contact
+        # Another contact with the same alias: its short id tells them apart.
+        which = f" · {short_id(contact.user_id)}" if view.look_alikes else ""
+        self._io.show(header(contact.alias.value, f"Conversation{which}"))
         self._show_history(view)
 
     def _show_history(self, view: ContactView) -> None:
@@ -378,26 +468,53 @@ class Cli:
         if isinstance(entries, _Failed):
             return
         self._shown = entries
-        self._io.show("─" * 40)
         for line in history_lines(entries, view.contact.alias.value, self._tz):
             self._io.show(line)
-        self._io.show("─" * 40)
+        self._io.show(muted(RULE))
+        if _expired(entries):
+            self._io.show(failed(RETRY_HINT))
+        self._io.show(muted(CHAT_HELP))
+
+    def _retry_expired(self, view: ContactView) -> None:
+        """Send again every text of mine in this conversation that expired."""
+        entries = self._attempt(
+            "chat", self._client.history, view.contact.user_id, self._history_limit
+        )
+        if isinstance(entries, _Failed):
+            return
+        expired = _expired(entries)
+        if not expired:
+            self._io.show(
+                muted("  There are no messages to send again in this conversation.")
+            )
+            return
+        for message_id in expired:
+            self._attempt("chat", self._client.retry, message_id)
+        self._io.show(
+            f"  {tick('↻')} Sending "
+            f"{_count(len(expired), 'message', 'messages')} again…"
+        )
+        self._show_history(view)
 
     # ---- 2. add a contact ----
     def _add_contact(self) -> None:
-        self._io.show(header("Agregar contacto"))
-        self._io.show("Pega el enlace de contacto de la otra persona.")
-        link = self._io.ask("Enlace (Enter vacío para volver): ").strip()
+        self._io.show(header("Add a contact"))
+        self._io.show("  Paste the contact link the other person shared with you.")
+        link = self._io.ask("  Link (Enter to go back): ").strip()
         if not link:
             return
         result = self._attempt("add_contact", self._client.add_contact, link)
         if isinstance(result, _Failed):
             return
         alias = result.view.contact.alias.value
-        self._io.show(f"  ✓ {ADD_OUTCOME[result.outcome].format(alias=alias)}")
+        self._io.show(done(ADD_OUTCOME[result.outcome].format(alias=alias)))
         self._io.show(
-            f"  Huella de {alias}: {result.view.fingerprint}"
-            " (compruébala con esa persona por otro medio)"
+            f"  {muted(f'Fingerprint of {alias}:')} {result.view.fingerprint}"
+        )
+        self._io.show(
+            muted(
+                "  Check it with that person through another channel before trusting it."
+            )
         )
         for line in look_alike_warning(result.view):
             self._io.show(line)
@@ -409,8 +526,8 @@ class Cli:
         if isinstance(pending, _Failed):
             return
         if not pending:
-            self._io.show(header("Solicitudes pendientes"))
-            self._io.show("No tienes solicitudes pendientes.")
+            self._io.show(header("Contact requests"))
+            self._io.show(muted("  You have no pending requests."))
             return
 
         handled: set[UserId] = set()
@@ -427,8 +544,8 @@ class Cli:
             alias = view.contact.alias.value
             answer = (
                 self._io.ask(
-                    f"¿Qué hacer con {alias}? [a]ceptar · [r]echazar · "
-                    "Enter: decidir más tarde: "
+                    f"  {alias}: {key('a')} accept · {key('r')} reject · "
+                    f"{key('Enter')} decide later: "
                 )
                 .strip()
                 .lower()
@@ -438,11 +555,11 @@ class Cli:
             if answer == "a":
                 accepted = self._attempt("requests", self._client.accept, user)
                 if not isinstance(accepted, _Failed):
-                    self._io.show(f"  ✓ {alias} y tú ya sois contactos.")
+                    self._io.show(done(f"You and {alias} are now contacts."))
             elif answer == "r":
                 rejected = self._attempt("requests", self._client.reject, user)
                 if not isinstance(rejected, _Failed):
-                    self._io.show("  ✓ Solicitud rechazada.")
+                    self._io.show(done("Request rejected."))
             self._client.tick()
             latest = self._attempt("requests", self._client.pending_requests)
             if isinstance(latest, _Failed):
@@ -453,7 +570,7 @@ class Cli:
                 if candidate.contact.user_id not in shown
             ]
             if new_requests:
-                self._io.show("Nuevas solicitudes:")
+                self._io.show(notice("  You have just received more requests:"))
                 for number, new_view in enumerate(new_requests, 1):
                     self._io.show(contact_line(number, new_view))
                     for line in look_alike_warning(new_view):
@@ -462,42 +579,86 @@ class Cli:
             pending = latest
 
     def _render_pending_requests(self, pending: Sequence[ContactView]) -> None:
-        self._io.show(header("Solicitudes pendientes"))
+        self._io.show(header("Contact requests"))
+        self._io.show(
+            muted(
+                "  Compare the fingerprint with that person through another "
+                "channel before accepting."
+            )
+        )
         for number, view in enumerate(pending, 1):
             self._io.show(contact_line(number, view))
             for line in look_alike_warning(view):
                 self._io.show(line)
+        self._io.show()
 
     # ---- 4. my contacts ----
     def _contacts(self) -> None:
-        self._io.show(header("Mis contactos"))
+        self._io.show(header("My contacts"))
         views = self._attempt("contacts", self._client.contacts)
         if isinstance(views, _Failed):
             return
         if not views:
-            self._io.show("Todavía no tienes contactos.")
+            self._io.show(
+                muted("  You have no contacts yet. Add one with option 2 of the menu.")
+            )
             return
         chosen = self._choose(
             views,
-            "Número de un contacto para eliminarlo (Enter para volver): ",
-            line=lambda number, view: f"{number:>3}. {view.contact.alias.value}",
+            "  To remove a contact, type its number (Enter to go back): ",
+            line=_contact_entry,
         )
         if chosen is None:
             return
         alias = chosen.contact.alias.value
-        sure = self._io.ask(f"¿Seguro que quieres eliminar a {alias}? (s/n): ")
-        if sure.strip().lower() != "s":
+        self._io.show(
+            muted(
+                f"  You will no longer see the conversation or receive their "
+                f"messages until you add {alias} again."
+            )
+        )
+        sure = self._io.ask(f"  Remove {alias} from your contacts? (y/n): ")
+        if sure.strip().lower() != "y":
             return
         user = chosen.contact.user_id
         removed = self._attempt("contacts", self._client.remove_contact, user)
         if not isinstance(removed, _Failed):
-            self._io.show(f"  ✓ {alias} eliminado de tus contactos.")
+            self._io.show(done(f"{alias} was removed from your contacts."))
 
     # ---- 5. my profile ----
     def _profile(self) -> None:
-        self._io.show(header("Mi perfil"))
+        self._io.show(header("My profile"))
         profile = self._attempt("profile", self._client.profile)
         if isinstance(profile, _Failed):
             return
         for line in profile_lines(profile, include_identity=False):
             self._io.show(line)
+
+
+def _contact_entry(number: int, view: ContactView) -> str:
+    """A contact in "my contacts": its name, and its state unless it is active."""
+    contact = view.contact
+    line = f"  {key(f'{number:>2}')}  {contact_name(view)}"
+    if contact.state is ContactState.ACTIVE:
+        return line
+    return f"{line}  {muted(STATE_LABEL[contact.state])}"
+
+
+def _recency(last: HistoryEntry | None) -> int:
+    """Sort key: the newest conversation first, those without messages last."""
+    return -last.sent_at_ms if last is not None else 0
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def _expired(entries: Sequence[HistoryEntry]) -> list[MessageId]:
+    """The ids of my texts in ``entries`` that could not be delivered, oldest first."""
+    return [
+        entry.message_id
+        for entry in entries
+        if entry.kind is EntryKind.SENT
+        and entry.status is OutgoingStatus.EXPIRED
+        and entry.message_id is not None
+    ]

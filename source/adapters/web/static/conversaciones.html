@@ -162,6 +162,22 @@
       return last.kind === 'sent' ? `Tú: ${last.body}` : last.body;
     }
 
+    // The last line under the alias; if it is mine, its state goes first, as in the chat.
+    function previewLine(last) {
+      const line = el('span', 'flex items-center gap-1 min-w-0 font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant');
+      const s = last && last.kind === 'sent' ? STATUS[last.status] : undefined;
+      if (s) {
+        const mark = el('span', 'inline-flex items-center shrink-0');
+        if (last.status === 'expired') mark.className += ' text-light-error dark:text-dark-error';
+        mark.title = s.text;
+        mark.setAttribute('aria-label', s.text);
+        mark.append(icon(s.icon, 15));
+        line.append(mark);
+      }
+      line.append(el('span', 'truncate', preview(last)));
+      return line;
+    }
+
     async function loadSidebar() {
       const data = await api('/api/conversations');
       const nav = $('conversation-list');
@@ -179,7 +195,7 @@
         const text = el('span', 'min-w-0 flex-1');
         text.append(
           el('span', 'block font-title text-title-md truncate', c.alias),
-          el('span', 'block font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate', preview(c.last)),
+          previewLine(c.last),
         );
         row.append(avatar, text);
         row.addEventListener('click', () => { window.location.hash = c.user_id; });
@@ -214,6 +230,12 @@
       const box = el('div', `px-gutter-md py-gutter-sm rounded-lg ${colors}`);
       box.append(el('p', 'font-body text-body-md text-pretty whitespace-pre-wrap break-words', entry.body));
       const meta = el('div', `mt-1 flex items-center justify-end gap-1.5 ${sent && !failed ? 'opacity-90' : ''}`);
+      if (failed && entry.message_id) {
+        const retry = el('button', 'underline font-label text-label-md disabled:opacity-60', 'Reintentar');
+        retry.type = 'button';
+        retry.addEventListener('click', () => retryMessage(entry.message_id, retry));
+        meta.append(retry);
+      }
       meta.append(el('span', `font-body text-body-sm tabular-nums ${sent ? '' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'}`, when(entry.sent_at_ms)));
       if (sent && STATUS[entry.status]) {
         const s = STATUS[entry.status];
@@ -276,6 +298,24 @@
       counter.classList.toggle('hidden', bytes < WARN_BYTES);
       counter.textContent = `${bytes} / ${MAX_BYTES} bytes`;
       sendBtn.disabled = sending || !composer.value.trim() || bytes > MAX_BYTES;
+    }
+
+    // The same message goes out again: if it gets through, it takes its
+    // place on the other side instead of leaving a gap there.
+    async function retryMessage(messageId, button) {
+      button.disabled = true;
+      $('send-error').classList.add('hidden');
+      try {
+        await api(`/api/messages/${encodeURIComponent(messageId)}/retry`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+      } catch (e) {
+        $('send-error').textContent = e.message || 'No se pudo reintentar.';
+        $('send-error').classList.remove('hidden');
+      }
+      await Promise.all([loadConversation(true), loadSidebar()]);
     }
 
     async function sendMessage() {
