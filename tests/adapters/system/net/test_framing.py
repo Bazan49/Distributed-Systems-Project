@@ -74,7 +74,7 @@ def reset(sock: socket.socket) -> None:
 
 # ============================ the format ============================
 def test_the_spec_values() -> None:
-    """formato-rpc.md, section 1."""
+    """docs/rpc.md, section 1."""
     assert MAX_FRAME_BYTES == 1024 * 1024
     assert IDLE_TIMEOUT_S == 30.0
     assert BODY_TIMEOUT_S == 5.0

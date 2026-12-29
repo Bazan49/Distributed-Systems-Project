@@ -1,6 +1,6 @@
 """Frames over a TCP connection: a length, then exactly that many bytes.
 
-``docs/phase-2/formato-rpc.md``, section 1::
+``docs/rpc.md``, section 1::
 
     +----------------------+------------------------------+
     | length: 4 bytes      | content: ``length`` bytes    |

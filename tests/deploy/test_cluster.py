@@ -3,7 +3,7 @@
 The fake answers the few commands the script uses as Docker does (``ps``,
 ``inspect``, ``run``, ``logs``, ``exec``...), so each order is checked by what
 it leaves behind: containers, networks, volumes and rules files. The real
-Docker is tried by hand (docs/phase-2/cluster-docker.md).
+Docker is tried by hand, as the README explains (*Running it in Docker*).
 """
 
 from __future__ import annotations

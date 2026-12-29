@@ -1,6 +1,6 @@
 """What a service node answers over the network, in bytes.
 
-``docs/phase-2/formato-rpc.md`` defines the RPC response: ``result`` (bytes,
+``docs/rpc.md`` defines the RPC response: ``result`` (bytes,
 in base64) when the node did it, or a classified ``error``. This module
 defines what goes INSIDE: the bytes of each method's ``result``, the
 ``error`` object, and how both become the ``NodeReply`` the quorum logic
@@ -64,7 +64,7 @@ from source.domain.records import DirectoryRecord, NodeReply, PutOutcome
 T = TypeVar("T")
 
 REPLY_FORMAT = 1
-MAX_FRAME_BYTES = 1024 * 1024  # docs/phase-2/formato-rpc.md, section 1
+MAX_FRAME_BYTES = 1024 * 1024  # docs/rpc.md, section 1
 # ``result`` travels in base64 (4 bytes per 3) inside the response frame,
 # next to a few short fields: this keeps the whole response under the frame.
 MAX_RESULT_BYTES = (MAX_FRAME_BYTES - 1024) // 4 * 3
@@ -297,7 +297,7 @@ class NodeError:
         """The ``NodeReply`` it means: an answer (the node is alive), but not OK.
 
         Both kinds count as an answer for membership and never for a quorum
-        (``formato-rpc.md``, section 5).
+        (``docs/rpc.md``, section 5).
         """
         text = f"{self.kind.value}:{self.code.value}"
         if self.message:

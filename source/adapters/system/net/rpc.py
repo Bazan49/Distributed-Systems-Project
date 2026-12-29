@@ -1,6 +1,6 @@
 """Our own RPC over TCP: requests with a deadline, classified answers, no retries.
 
-``docs/phase-2/formato-rpc.md`` (sections 3 to 6) is the contract; this module
+``docs/rpc.md`` (sections 3 to 6) is the contract; this module
 carries it out on top of ``framing.py``. It knows nothing of nodes or
 devices: a method is a name, its arguments and its result are bytes. What is
 inside those bytes is decided by whoever uses it (``node_replies.py`` for the

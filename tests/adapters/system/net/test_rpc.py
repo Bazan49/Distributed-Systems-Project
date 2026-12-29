@@ -161,13 +161,14 @@ def test_a_request_goes_there_and_back() -> None:
 
 
 def test_the_request_of_the_spec() -> None:
-    """formato-rpc.md, section 3: the example reads as written."""
+    """docs/rpc.md, section 3: the example reads as written."""
     data = (
-        b'{"args":"eyJ1c2VyIjoiYWxpY2UifQ","deadline_ms":1500,'
-        b'"id":"q7Hc0mR2u1x9Zk4aP3Lw8A","method":"mailbox.fetch","v":1}'
+        b'{"args":"","deadline_ms":2000,'
+        b'"id":"q7Hc0mR2u1x9Zk4aP3Lw8A","method":"ping","v":1}'
     )
     request = Request.from_bytes(data)
-    assert request.args == b'{"user":"alice"}'
+    assert request.method == "ping"
+    assert request.args == b""
     assert request.to_bytes() == data
 
 
@@ -184,16 +185,19 @@ def test_a_response_goes_there_and_back(response: Response) -> None:
 
 
 def test_the_responses_of_the_spec() -> None:
-    """formato-rpc.md, section 4."""
-    ok = b'{"id":"q7Hc0mR2u1x9Zk4aP3Lw8A","ok":true,"result":"W10","v":1}'
+    """docs/rpc.md, sections 4 and 4.1."""
+    ok = (
+        b'{"id":"q7Hc0mR2u1x9Zk4aP3Lw8A","ok":true,'
+        b'"result":"eyJub2RlIjoibm9kZS0yIiwidiI6MSwidmFsdWUiOm51bGx9","v":1}'
+    )
     error = (
-        b'{"error":{"code":"denied","kind":"rejected","message":"stale record"},'
+        b'{"error":{"code":"denied","kind":"rejected","message":"rejected_stale"},'
         b'"id":"q7Hc0mR2u1x9Zk4aP3Lw8A","ok":false,"v":1}'
     )
-    assert Response.from_bytes(ok).result == b"[]"
+    assert Response.from_bytes(ok).result == b'{"node":"node-2","v":1,"value":null}'
     assert Response.from_bytes(ok).to_bytes() == ok
     assert Response.from_bytes(error).error == NodeError(
-        ErrorCode.DENIED, "stale record"
+        ErrorCode.DENIED, "rejected_stale"
     )
     assert Response.from_bytes(error).to_bytes() == error
 

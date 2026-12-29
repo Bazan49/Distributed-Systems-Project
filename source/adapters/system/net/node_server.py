@@ -5,7 +5,7 @@ logic. This module joins them: for each method it reads ``args`` strictly,
 calls the node, and writes its answer with the formats of
 ``source/domain/node_replies.py``. It is the "server stub" of the node.
 
-What travels in ``args`` (``docs/phase-2/formato-rpc.md``, section 4.2):
+What travels in ``args`` (``docs/rpc.md``, section 4.2):
 
 ====================  =============================================  ==========
 Method                ``args``                                       ``value``

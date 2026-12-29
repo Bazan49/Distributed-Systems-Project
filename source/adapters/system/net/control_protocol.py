@@ -25,9 +25,9 @@ Each RPC method has the name of the ``ClientApi`` method.
 - An RPC error (``rpc.py``) is left for a call that could not be served:
   ``args`` that cannot be read, an unknown method, or an unexpected failure
   (``internal``, without details). Nothing decides on its ``message``
-  (``formato-rpc.md``, section 4).
+  (``docs/rpc.md``, section 4).
 
-``args`` and ``result`` fit in one frame (``formato-rpc.md``, section 4.1).
+``args`` and ``result`` fit in one frame (``docs/rpc.md``, section 4.1).
 Arguments that would not are refused by the caller before sending them, with
 the error the client gives for such a value of that argument. The caller
 does not know the device's state, so this may differ from what the client

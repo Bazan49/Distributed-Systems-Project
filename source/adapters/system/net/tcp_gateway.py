@@ -13,7 +13,7 @@ quorum logic never sees a network exception:
    when ``required`` was reached: they are left out. Their calls are NOT
    cancelled (cancelling does not undo); a late answer is ignored.
 
-What each outcome becomes (``docs/phase-2/formato-rpc.md``, section 5):
+What each outcome becomes (``docs/rpc.md``, section 5):
 
 ======================================  ==========================================
 What happened                           ``NodeReply``

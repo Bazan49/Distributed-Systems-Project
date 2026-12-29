@@ -145,8 +145,7 @@ como `[redacted]`.
 
 ### Inyección de fallos
 
-Solo aparecen en un dispositivo arrancado con `--fault-injection` (ver
-[docs/phase-2/inyeccion-de-fallos.md](phase-2/inyeccion-de-fallos.md)).
+Solo aparecen en un dispositivo arrancado con `--fault-injection`.
 
 | Evento | Nivel | Significado |
 |---|---|---|
