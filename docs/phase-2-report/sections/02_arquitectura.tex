@@ -109,14 +109,14 @@ tabla.
 
 Comunicación
   & Llamadas a actores, \code{ObjectRef} y \code{ray.wait}
-  & gRPC; JSON-RPC o REST sobre HTTP; colas de mensajes;
+  & gRPC; JSON sobre HTTP; colas de mensajes;
     \textbf{RPC propio sobre TCP}
   & RPC propio sobre TCP: tramas con longitud y JSON canónico, identificador
     de petición, plazo y resultado clasificado; llamadas en paralelo con plazo
     total.
   &
   gRPC exige generación de código y gestiona conexiones y reintentos fuera
-    del control del sistema; REST o JSON-RPC no aportan plazos por llamada ni
+    del control del sistema; JSON sobre HTTP no aporta plazos por llamada ni
     llamadas paralelas con plazo total; las colas de mensajes exigen un
     intermediario central. A cambio, tramas, plazos y concurrencia se
     implementan y prueban desde cero. \\ \midrule
@@ -164,7 +164,7 @@ Membresía
 Propiedad del estado
   & Estado dentro de actores, ubicados por Ray
   & \textbf{Disco local}; primario; \emph{log} replicado; CRDT
-  & El dispositivo es dueño de su identidad, historial y cola. Los buzones y la presencia de cada usuario se asignan a los cinco nodos: con cinco nodos, el \emph{rendezvous hashing} elige todos. Una escritura se acepta con tres copias.
+  & El dispositivo es dueño de su identidad, historial y cola. Los buzones y la presencia de cada usuario se asignan a los cinco nodos: con cinco nodos, el \emph{hashing} consistente, en su variante \emph{rendezvous}, elige todos. Una escritura se acepta con tres copias.
   &
   Ningún dato admite escrituras en conflicto: los sobres son inmutables y
     la presencia tiene un único escritor. Un primario exigiría elegir otro
@@ -175,16 +175,20 @@ Propiedad del estado
 
 Durabilidad
   & SQLite dentro de los actores; un recurso por nodo para ligar actor y disco
-  & Memoria replicada; \textbf{disco local}; \emph{log} replicado
+  & Solo en memoria; \textbf{disco local}; replicación asíncrona;
+    \textbf{replicación síncrona}
   & SQLite en disco, en dispositivos y nodos, con un volumen (o carpeta)
-    por proceso.
+    por proceso. Cada nodo escribe en disco antes de responder, y una
+    escritura en los nodos solo se reconoce con tres copias en disco.
   &
   Nada se confirma antes de estar en disco, así que todo sobrevive al
     reinicio del proceso: el dispositivo conserva su cola y su historial, y
-    el nodo, los sobres que aceptó. Guardar solo en memoria, aunque sea
-    replicada, perdería los datos al reiniciarse los procesos que los tienen,
-    y el dispositivo no tiene réplicas; un \emph{log} replicado se descarta como en Propiedad del estado. A cambio, cada escritura espera a que el
-    disco la confirme. \\ \midrule
+    el nodo, los sobres que aceptó. Guardar solo en memoria perdería los
+    datos al reiniciarse el proceso. Con replicación asíncrona, un mensaje se
+    reconocería con una sola copia, que se perdería si cae ese nodo; con la
+    síncrona, un mensaje \estado{en los buzones} sobrevive a la caída de dos
+    nodos cualesquiera. A cambio, cada escritura espera al disco y a tres
+    nodos. \\ \midrule
 
 Replicación
   & El cliente escribía en 3 réplicas y aceptaba con 2
@@ -198,15 +202,18 @@ Replicación
 
 Consistencia
   & Unión de sobres; versión mayor de la presencia; Lamport
-  & Linealizabilidad por consenso; último escritor por reloj; relojes vectoriales;
-    \textbf{fusión sin conflicto y relojes de Lamport}
-  & Buzones: unión de los sobres de las réplicas, y el receptor descarta los
-    duplicados por identificador. Presencia: gana la versión
-    firmada más alta. Conversación: número de secuencia por remitente y Lamport, con
-    desempate por remitente.
+  & Linealizabilidad; consistencia causal; último escritor por reloj; relojes
+    vectoriales; \textbf{fusión sin conflicto y orden total de Lamport}
+  & Buzones: convergencia por unión de los sobres de las réplicas, y el
+    receptor descarta los duplicados por identificador. Presencia: gana la
+    versión firmada más alta. Conversación: orden FIFO por remitente, con su
+    número de secuencia, y orden total por (Lamport, remitente).
   &
   Entre dos participantes basta un orden total compatible con la
-    causalidad. La linealizabilidad exigiría el consenso ya descartado en Replicación; el último escritor por reloj depende de relojes
+    causalidad. La linealizabilidad exigiría el consenso ya descartado en
+    Replicación; la consistencia causal sola permitiría que cada extremo
+    ordenara de forma distinta dos mensajes concurrentes, y G4 exige el mismo
+    orden; el último escritor por reloj depende de relojes
     sincronizados y descarta escrituras; los relojes vectoriales detectan una
     concurrencia que no cambia lo que se muestra. A cambio, dos mensajes
     simultáneos se ordenan arbitrariamente, aunque igual en ambos extremos. \\ \midrule
@@ -274,13 +281,14 @@ Reconciliación
 
 Planificación
   & Planificador de Ray: actores ubicados según recursos por nodo
-  & Orquestador (Kubernetes); planificador propio; \textbf{ubicación estática}
+  & Planificación dinámica (como la de Ray); orquestador; \textbf{ubicación estática}
   & Ubicación estática: un proceso por nodo, fijada por la configuración y el
     despliegue; dentro de cada proceso, hilos y un candado.
   &
-  No hay trabajo que repartir: cada proceso tiene un papel fijo y el hash
-    ubica los datos. Un orquestador o un planificador propio resuelven la
-    asignación de trabajo variable, que aquí no existe. A cambio, no hay
+  No hay trabajo que repartir: cada proceso tiene un papel fijo, y los datos
+    de cada usuario están en los cinco nodos. La planificación dinámica o un
+    orquestador resuelven la asignación de trabajo variable, que aquí no
+    existe. A cambio, no hay
     reequilibrio ni traslado automático de procesos. \\ \midrule
 
 Control de sobrecarga
@@ -297,13 +305,14 @@ Control de sobrecarga
 
 Observabilidad
   & Registros JSON por proceso
-  & OpenTelemetry; métricas tipo Prometheus;
+  & Trazas distribuidas; métricas de latencia y colas;
     \textbf{registros estructurados}
   & Registros JSON por proceso con número de arranque; una herramienta propia los fusiona y filtra por mensaje, proceso o evento.
   &
   Seguir un mensaje entre procesos solo requiere su identificador en los
-    registros de cada uno. OpenTelemetry y Prometheus requieren recolectores
-    y servidores adicionales, desproporcionados para cinco nodos. A cambio,
+    registros de cada uno, que hace de identificador de correlación. Las
+    trazas distribuidas y las métricas agregadas requieren propagar contexto
+    entre procesos y recolectores aparte, desproporcionados para cinco nodos. A cambio,
     no hay métricas agregadas ni paneles en tiempo real. \\ \midrule
 
 Seguridad
@@ -465,7 +474,13 @@ Elección de líder (\emph{bully}, anillo) & No existe el papel de líder: cada
   cliente coordina sus propias escrituras. \\
 Exclusión mutua distribuida & Ningún recurso se comparte entre procesos; dentro
   de un proceso basta un candado local. \\
-2PC, 3PC y sagas & Ninguna operación abarca a varios dueños. \\
+2PC y sagas & Ninguna operación abarca a varios dueños. \\
+Particionamiento (\emph{sharding}) y rebalanceo & Con cinco nodos y cinco
+  réplicas, cada nodo guarda los datos de todos los usuarios: no hay nada que
+  repartir ni que mover. \\
+Publicación/suscripción y \emph{multicast} & Las conversaciones son uno a uno,
+  y el envío a las cinco réplicas son llamadas en paralelo del cliente, cada
+  una con su respuesta. \\
 \emph{Leases} de líder & No hay líder; la presencia sí es una concesión, firmada
   por su titular. \\
 \bottomrule
