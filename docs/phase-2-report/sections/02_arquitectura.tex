@@ -200,7 +200,8 @@ Consistencia
   & Unión de sobres; versión mayor de la presencia; Lamport
   & Linealizabilidad por consenso; último escritor por reloj; relojes vectoriales;
     \textbf{fusión sin conflicto y relojes de Lamport}
-  & Buzones: unión de sobres por identificador. Presencia: gana la versión
+  & Buzones: unión de los sobres de las réplicas, y el receptor descarta los
+    duplicados por identificador. Presencia: gana la versión
     firmada más alta. Conversación: número de secuencia por remitente y Lamport, con
     desempate por remitente.
   &
@@ -388,7 +389,7 @@ El canal de control solo acepta conexiones locales, de modo que únicamente el
 usuario de esa máquina puede operar la cuenta. La lista de nodos se pide una
 sola vez, al arrancar el dispositivo, a cualquiera de las semillas.
 
-\subsubsection{Replicación con $N=5$, $W=3$, $R=3$}
+\subsubsection{\texorpdfstring{Replicación con $N=5$, $W=3$, $R=3$}{Replicación con N=5, W=3, R=3}}
 \label{sec:detalle-replicacion}
 El cliente coordina cada operación sobre las réplicas del usuario, que con
 cinco nodos son todos. Envía la petición a la vez a todos los destinatarios,
@@ -409,8 +410,12 @@ cuando lleva 15\,s sin responder.
     espera exponencial: el mensaje sigue en cola y se reenvía el mismo sobre. \\ \midrule
 \textbf{Lectura} ($R=3$)\newline recogida y resolución de la presencia & Las réplicas que no da por caídas
   & Con tres respuestas, o con las de todos los destinatarios si son menos de
-    tres, o al vencer el plazo. Usa lo que haya recibido: une los sobres por
-    identificador y, de la presencia, toma la versión válida más alta. No
+    tres, o al vencer el plazo. Usa lo que haya recibido: une los sobres sin
+    repetir los idénticos y, de la presencia, toma la versión válida más alta.
+    Dos sobres distintos con el mismo identificador se conservan los dos, para
+    que uno falso no desplace al auténtico cuando llegan en la misma recogida.
+    El receptor nunca guarda el falso: o no supera la verificación de la firma
+    o, si el auténtico ya está guardado, se descarta como duplicado. No
     espera a un nodo lento: lo que solo tenía ese nodo llega en una recogida
     posterior. \\
   \midrule

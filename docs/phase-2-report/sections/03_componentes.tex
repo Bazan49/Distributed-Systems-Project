@@ -140,15 +140,109 @@ por el rol que aloja cada componente (sección~\ref{sec:clientes}).
 \subsubsection{Comunicación con los nodos de servicio}
 \label{sec:ficha-pasarela}
 
-\pendiente{Cliente RPC de los nodos y quórum: a qué réplicas se envía
-cada operación y cuántas respuestas se esperan.}
+\begin{ficha}
+\campo{Responsabilidad}{Llevar a los nodos las operaciones de la aplicación
+  del cliente sobre buzones y presencia, y combinar sus respuestas según el
+  quórum: decide a qué réplicas va cada operación, cuántas respuestas espera y
+  qué resultado devuelve.}
+\campo{Ubicación}{En cada dispositivo, dentro del proceso de la aplicación del
+  cliente. Al arrancar, el proceso pide la lista de nodos a las semillas; basta
+  con que responda una.}
+\campo{Entradas y salidas}{Recibe de la aplicación del cliente el sobre que
+  depositar, las peticiones firmadas de recogida y confirmación, el registro de
+  presencia que publicar y el usuario cuya presencia resolver. Le devuelve si
+  la escritura quedó aceptada, los sobres reunidos de las réplicas o el
+  registro válido más reciente. Hacia los nodos salen las llamadas RPC, y la
+  respuesta de cada una, o su ausencia, se comunica a la detección de fallos,
+  salvo en la confirmación, que no espera respuesta.}
+\campo{Estado}{En memoria: la lista de nodos con sus direcciones, obtenida al
+  arrancar, y una conexión abierta por nodo, que se reutiliza entre llamadas.
+  Nada en disco.}
+\campo{Dependencias}{Servidor del nodo, al otro lado de la red; detección de
+  fallos, que indica qué nodos dar por caídos; y criptografía, para volver a
+  verificar los registros de presencia.}
+\campo{Protocolo}{El RPC propio sobre TCP (sección~\ref{sec:detalle-rpc}) con
+  los siete métodos del nodo: comprobación de vida (\emph{ping}), depósito,
+  recogida, confirmación, publicación y resolución de la presencia, y lista de
+  nodos. Los argumentos son el sobre, la petición firmada o el registro, en JSON
+  canónico, o el identificador del usuario al resolver; los resultados se leen con validación estricta. Plazo total de
+  2\,s por operación, y de 5\,s al pedir la lista.}
+\campo{Decisiones}{Envía cada operación a la vez a todos sus destinatarios y
+  vuelve en cuanto reúne las respuestas necesarias, sin cancelar las demás
+  (sección~\ref{sec:detalle-replicacion}). Las réplicas de cada usuario son los
+  cinco nodos, porque cada nodo guarda los datos de todos. Una escritura va a
+  los que no da por caídos y se acepta con tres confirmaciones. Una lectura
+  también va a los que no da por caídos y termina con tres respuestas, con
+  todas si quedan menos de tres o al vencer el plazo. La confirmación va a los cinco, también a los
+  caídos, en segundo plano y sin esperar respuesta. Un rechazo o un «ocupado»
+  cuentan como respuesta del nodo, pero nunca para el quórum; una respuesta
+  ilegible o de otro nodo cuenta como ninguna. Al reunir los sobres solo
+  descarta los idénticos: dos distintos con el mismo identificador se
+  conservan, y el receptor distingue el auténtico por su firma. Nunca
+  reintenta.}
+\campo{Justificación}{Con $W+R>N$ toda lectura de tres alcanza una copia de
+  cada escritura aceptada, sin líder ni coordinador: cada cliente coordina sus
+  propias operaciones. No esperar a un nodo lento evita que una caída retrase
+  las operaciones, y confirmar también a los nodos dados por caídos no cuesta
+  nada y evita que uno que vuelve entregue otra vez lo ya recogido. Como los
+  nodos no son de confianza, cada registro se verifica de nuevo, y un sobre
+  falso no desplaza al auténtico cuando llegan en la misma recogida.
+  Repetir una operación es decisión de la cola del emisor, que reenvía el
+  mismo sobre. Sustituye a las llamadas a actores de Ray y a \code{ray.wait}.}
+\campo{Fallos}{Un nodo caído o aislado termina como inalcanzable o con el plazo
+  agotado, y se informa a la detección de fallos; con tres nodos que
+  respondan, las operaciones siguen como sin fallos. Con menos, una escritura
+  no se acepta y el mensaje sigue en cola, y una lectura usa lo que reciba. Si
+  no responde ninguna semilla al arrancar, el dispositivo no arranca. Si cae el
+  proceso, caen con él las llamadas en curso; repetirlas es inocuo, porque
+  depositar y confirmar son idempotentes.}
+\end{ficha}
 
 % ---------------------------------------------------------------------
 \subsubsection{Detección de fallos}
 \label{sec:ficha-deteccion}
 
-\pendiente{Vista, en el dispositivo, de los nodos vivos, sospechosos y
-caídos, alimentada por cada respuesta y por un ping cada 5\,s.}
+\begin{ficha}
+\campo{Responsabilidad}{Mantener en cada dispositivo qué nodos están vivos,
+  sospechosos o caídos, para que las operaciones no esperen a los caídos.}
+\campo{Ubicación}{En cada dispositivo, dentro del proceso de la aplicación del
+  cliente. Cada dispositivo tiene su propia vista, que no comparte con nadie.}
+\campo{Entradas y salidas}{Entra el resultado de cada llamada a un nodo, tanto
+  de las operaciones como de la comprobación periódica: si el nodo respondió o
+  no. La confirmación no cuenta, porque no espera respuesta. Sale el estado de cada nodo y la lista de los que no da por caídos, que
+  usa la comunicación con los nodos de servicio.}
+\campo{Estado}{En memoria, por nodo: cuándo respondió por última vez y cuándo
+  empezó a fallar. Se pierde al reiniciar el proceso, y todos los nodos vuelven
+  a empezar como sospechosos.}
+\campo{Dependencias}{Comunicación con los nodos de servicio, que hace las
+  llamadas y le informa de su resultado; reloj monótono del sistema, que mide
+  el tiempo transcurrido sin verse afectado por los cambios de hora.}
+\campo{Protocolo}{No tiene protocolo propio. Usa la comprobación de vida del
+  nodo (\emph{ping}, sin argumentos y con resultado vacío), que la
+  comunicación con los nodos envía a los cinco cada 5\,s, con un plazo de
+  2\,s.}
+\campo{Decisiones}{Un nodo está vivo si respondió hace menos de 5\,s y no ha
+  fallado después; sospechoso si falló tras su última respuesta, si lleva 5\,s
+  sin responder o si nunca se le ha contactado; y caído a los 15\,s sin
+  responder. Cualquier respuesta, también un rechazo o un «ocupado», lo
+  devuelve a vivo. Las operaciones solo evitan a los caídos: a un sospechoso
+  se le sigue preguntando. Los caídos se siguen comprobando cada 5\,s para
+  notar cuándo vuelven. La comprobación se hace fuera del candado de la
+  aplicación, de modo que un nodo que no responde no retrasa los envíos ni las
+  entregas directas.}
+\campo{Justificación}{Solo el cliente decide a quién preguntar, y los nodos no
+  se comunican entre sí, así que la detección está donde se usa (fila
+  Detección de fallos de la sección~\ref{sec:decisiones}). Los plazos fijos
+  bastan porque cada operación necesita solo tres respuestas: un error de la
+  vista cambia a quién se pregunta, nunca lo que se acepta. Sustituye a la
+  detección de la muerte de actores que hacía Ray.}
+\campo{Fallos}{Si da por caído un nodo vivo, ese nodo deja de recibir
+  escrituras y lecturas, pero las otras réplicas bastan, y sigue recibiendo las
+  confirmaciones. Si tarda en notar una caída, las llamadas a ese nodo agotan
+  su plazo de 2\,s sin retrasar la operación, que termina con las tres
+  primeras respuestas. Si cae el proceso, la vista se reconstruye con la
+  primera comprobación tras iniciar sesión.}
+\end{ficha}
 
 % ---------------------------------------------------------------------
 \subsection{Nodo de servicio}
@@ -158,19 +252,148 @@ caídos, alimentada por cada respuesta y por un ping cada 5\,s.}
 \subsubsection{Servidor del nodo}
 \label{sec:ficha-nodo}
 
-\pendiente{Servidor RPC del nodo: recibe las peticiones, las reparte
-entre sus trabajadores y responde «ocupado» cuando se satura.}
+\begin{ficha}
+\campo{Responsabilidad}{Hacer accesibles por la red los buzones y el
+  directorio de presencia de un nodo: recibe las peticiones de los
+  dispositivos, valida sus argumentos, las reparte entre sus trabajadores,
+  responde y rechaza el exceso de carga con «ocupado». También arranca y
+  detiene el proceso del nodo.}
+\campo{Ubicación}{Un proceso por nodo de servicio, de \code{node-1} a
+  \code{node-5}, que escucha en el puerto de su dirección en la configuración.
+  En Docker, un contenedor por nodo, con su propio volumen de datos, que
+  escucha en todas sus interfaces.}
+\campo{Entradas y salidas}{Entran las peticiones de los dispositivos:
+  comprobación de vida, depósito, recogida, confirmación, publicación y
+  resolución de la presencia, y lista de nodos. Pasa cada una, ya validada, a
+  los buzones o al directorio, y devuelve su resultado, un rechazo con su
+  motivo o un error del nodo.}
+\campo{Estado}{Ninguno propio en disco: los datos son de los buzones y del
+  directorio. En memoria, las conexiones abiertas y las peticiones que esperan
+  un trabajador; al reiniciar no se pierde nada que importe.}
+\campo{Dependencias}{Buzones y directorio de presencia, en el mismo proceso; y
+  la configuración del clúster, que fija su puerto y la lista de nodos que
+  devuelve.}
+\campo{Protocolo}{El RPC propio sobre TCP (sección~\ref{sec:detalle-rpc}) con
+  siete métodos. Cada llamada termina en un resultado o en un error
+  clasificado: argumentos ilegibles; rechazo de las reglas con su motivo
+  (firma inválida, \emph{nonce} repetido, versión antigua\ldots); nodo ocupado;
+  o error interno, sin detalles. La lista de nodos es la de la configuración,
+  no la de los vivos.}
+\campo{Decisiones}{Un hilo acepta las conexiones, otro por conexión lee sus
+  peticiones y ocho trabajadores las ejecutan, de modo que una conexión lleva
+  varias peticiones a la vez. Por encima de 128 conexiones o de 256 peticiones
+  en espera responde «ocupado» al instante. Descarta sin responder una
+  petición cuyo plazo ya venció, y cierra una conexión tras 30\,s sin actividad
+  ni llamadas en curso. Valida los argumentos de forma estricta antes de
+  pasarlos a las reglas. Si los sobres de una recogida no caben en una trama de
+  1\,MiB, envía los más antiguos que quepan. Nunca inicia una conexión ni se
+  comunica con otros nodos.}
+\campo{Justificación}{Rechazar de forma explícita evita que un nodo saturado
+  acumule trabajo hasta parecer caído: el cliente lo sigue considerando vivo y
+  lo descuenta del quórum (fila Control de sobrecarga). Validar en la frontera
+  impide que una entrada malformada llegue a las reglas o a la base. Al no
+  iniciar conexiones, cada nodo es independiente, y la caída de uno no afecta a
+  los demás. Sustituye a los actores de Ray con nombre y a su registro.}
+\campo{Fallos}{Si el proceso cae, los dispositivos lo ven inalcanzable y
+  siguen con los demás nodos. Docker lo reinicia (\code{on-failure}); en local
+  se relanza. Al arrancar reabre sus bases, purga lo caducado y anuncia que está
+  listo. Un error de la base se responde como error interno y no confirma nada.
+  Si su puerto está ocupado o su base no se abre, no arranca y termina con
+  error.}
+\end{ficha}
 
 % ---------------------------------------------------------------------
 \subsubsection{Buzones}
 \label{sec:ficha-buzones}
 
-\pendiente{Sobres pendientes de cada receptor: depósito, recogida y
-confirmación con peticiones firmadas, \emph{nonces} y caducidad de 14 días.}
+\begin{ficha}
+\campo{Responsabilidad}{Guardar los sobres dirigidos a cada usuario hasta que
+  este los recoge y confirma, y permitir que solo su titular los lea o los
+  borre.}
+\campo{Ubicación}{En cada nodo de servicio, dentro del proceso del servidor del
+  nodo, con su base SQLite en la carpeta del nodo; en Docker, en su volumen.}
+\campo{Entradas y salidas}{Depósito: entra un sobre y sale si se guardó o si ya
+  estaba. Recogida: entra una petición firmada por el titular y salen sus sobres
+  no caducados, por orden de llegada, hasta 100. Confirmación: entra una
+  petición firmada con los identificadores recogidos y sale cuántos borró.}
+\campo{Estado}{En SQLite, con registro de escritura anticipada (WAL) y
+  sincronización completa: cada sobre con su receptor, su orden de llegada y su
+  caducidad, y los \emph{nonces} de las peticiones aceptadas hasta que su
+  petición caduca.}
+\campo{Dependencias}{Servidor del nodo, que le entrega las peticiones;
+  criptografía, para verificar las firmas de las peticiones; y reloj del
+  sistema del nodo, para la caducidad y la frescura.}
+\campo{Protocolo}{Lo que recibe viaja en JSON canónico con validación estricta.
+  El sobre lleva identificador, remitente, receptor, contenido cifrado (hasta
+  64\,KiB) y firma del remitente. La petición al buzón lleva acción, receptor,
+  clave pública, límite o identificadores (hasta 256), marca de tiempo,
+  \emph{nonce} y la firma del titular sobre todos esos campos, con un prefijo
+  propio (sección~\ref{sec:periodicas}).}
+\campo{Decisiones}{El depósito no exige firma y es idempotente: un identificador
+  repetido se guarda una sola vez y no prolonga la caducidad, que es de 14 días
+  desde el primer depósito según el reloj del nodo. Recoger no borra nada. Cada
+  petición se comprueba en este orden, sin tocar el almacén hasta superarlas
+  todas: acción del método, marca de tiempo a menos de 5 minutos, receptor
+  igual al hash de la clave, firma y \emph{nonce} nuevo; el \emph{nonce} solo se
+  gasta con una petición auténtica. La confirmación ignora los identificadores
+  ajenos o desconocidos. Al arrancar y cada 60\,s borra los sobres caducados y
+  los \emph{nonces} que ya no pueden superar la comprobación de tiempo.}
+\campo{Justificación}{Sin peticiones firmadas, cualquiera que conociera el
+  identificador de un usuario vería cuántos mensajes tiene y de quién, y podría
+  borrarlos. Como la petición se certifica a sí misma, el nodo la comprueba sin
+  consultar el directorio. Guardar los \emph{nonces} en disco mantiene la
+  protección tras un reinicio, que en la Fase~1 se perdía. La idempotencia hace
+  inocuos los reintentos y las cinco copias, y la caducidad mantiene el nodo
+  como relevo temporal, sin conservar indefinidamente los metadatos.}
+\campo{Fallos}{Un sobre confirmado al cliente ya está en disco, así que
+  sobrevive a la caída del nodo. Si el nodo cae antes de responder, el emisor
+  repite el depósito con el mismo sobre, sin duplicarlo. Las copias que
+  conserve un nodo que estuvo caído se entregan de nuevo y el receptor las
+  descarta, o caducan. Un error de la base interrumpe la operación sin
+  confirmar nada.}
+\end{ficha}
 
 % ---------------------------------------------------------------------
 \subsubsection{Directorio de presencia}
 \label{sec:ficha-directorio}
 
-\pendiente{Registros de presencia firmados: publicación y resolución;
-gana la versión más alta y nunca se devuelve uno caducado.}
+\begin{ficha}
+\campo{Responsabilidad}{Guardar el registro de presencia vigente de cada usuario
+  y devolverlo a quien quiera escribirle, aceptando solo registros auténticos y
+  más recientes que cualquiera visto antes.}
+\campo{Ubicación}{En cada nodo de servicio, dentro del proceso del servidor del
+  nodo, con su propia base SQLite junto a la de los buzones.}
+\campo{Entradas y salidas}{Publicación: entra un registro firmado y sale si se
+  aceptó o el motivo del rechazo. Resolución: entra el identificador de un
+  usuario y sale su registro vigente, o nada si no existe o ha caducado.}
+\campo{Estado}{En SQLite: el registro vigente de cada usuario (clave pública,
+  versión, fin de la concesión, dirección de la vía directa y firma) y la
+  versión más alta vista de cada uno, que se conserva aunque el registro se
+  borre.}
+\campo{Dependencias}{Servidor del nodo, que le entrega las peticiones;
+  criptografía, para verificar la firma; y reloj del sistema del nodo, para la
+  concesión.}
+\campo{Protocolo}{El registro viaja en JSON canónico de hasta 4\,KiB:
+  identificador del usuario, versión, fin de la concesión, clave pública,
+  dirección opcional y firma del titular sobre todos los campos, con un prefijo
+  distinto del de los sobres. La resolución recibe solo el identificador.}
+\campo{Decisiones}{Comprueba en este orden: formato, concesión no vencida y de
+  10 minutos como máximo, identificador igual al hash de la clave, firma válida
+  y versión mayor que la más alta vista; un registro idéntico al guardado se
+  acepta sin cambios. Nunca devuelve un registro caducado: el usuario aparece
+  simplemente como desconectado. Al arrancar y cada 60\,s borra los registros
+  vencidos.}
+\campo{Justificación}{El registro se certifica a sí mismo: sin la clave privada
+  del usuario nadie puede publicar su presencia, cambiar su dirección ni alargar
+  su concesión. Comparar con la versión más alta histórica, y no solo con la
+  actual, impide que una copia antigua, aunque esté firmada, vuelva tras
+  borrarse la vigente. Limitar la concesión acota cuánto sirve un registro
+  capturado. Como el nodo no es de confianza, el cliente vuelve a verificar
+  cada registro que resuelve.}
+\campo{Fallos}{Si un nodo cae, la presencia sigue en los demás: se publicó con
+  tres confirmaciones, y la resolución toma la versión válida más alta entre
+  tres respuestas. Un nodo que vuelve con un registro antiguo pierde frente a la
+  versión mayor. Si una renovación no reúne tres confirmaciones, el usuario
+  aparece desconectado al vencer su concesión de 30\,s, y los emisores usan los
+  buzones. Un registro rechazado no cambia nada.}
+\end{ficha}
